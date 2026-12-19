@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "confirm": [
+    "send", "pay", "buy", "purchase", "order", "place order", "checkout", "delete", "remove",
+    "uninstall", "transfer", "post", "publish", "share", "call", "subscribe"
+  ]
+}

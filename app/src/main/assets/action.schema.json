@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JICA98/freefall/app/src/main/assets/action.schema.json",
+  "title": "Freefall action v1",
+  "description": "One action of the app/controller protocol (docs/04-protocol.md). Exactly one key per object. This is also the executor's output grammar in later milestones. Kept in step with act/ActionParser.kt.",
+  "type": "object",
+  "minProperties": 1,
+  "maxProperties": 1,
+  "additionalProperties": false,
+  "properties": {
+    "tap": { "$ref": "#/$defs/target" },
+    "long_press": { "$ref": "#/$defs/target" },
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "text": { "type": "string", "maxLength": 4000 },
+        "submit": { "type": "boolean", "default": false }
+      }
+    },
+    "scroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dir"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "dir": { "enum": ["up", "down", "left", "right"] }
+      }
+    },
+    "swipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x1", "y1", "x2", "y2"],
+      "properties": {
+        "x1": { "$ref": "#/$defs/coord" },
+        "y1": { "$ref": "#/$defs/coord" },
+        "x2": { "$ref": "#/$defs/coord" },
+        "y2": { "$ref": "#/$defs/coord" },
+        "ms": { "type": "integer", "minimum": 1, "maximum": 5000, "default": 250 }
+      }
+    },
+    "key": { "enum": ["back", "home", "recents", "notifications", "quick_settings", "enter"] },
+    "open_app": {
+      "type": "string",
+      "maxLength": 255,
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+    },
+    "open_url": { "type": "string", "maxLength": 2048, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://\\S+$" },
+    "wait": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ms"],
+          "properties": { "ms": { "type": "integer", "minimum": 0, "maximum": 5000 } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["until"],
+          "properties": { "until": { "const": "stable" } }
+        }
+      ]
+    },
+    "done": { "type": "string" },
+    "escalate": { "type": "string" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^e[1-9][0-9]{0,8}$" },
+    "coord": { "type": "integer", "minimum": 0, "maximum": 1000 },
+    "target": {
+      "oneOf": [
+        { "$ref": "#/$defs/id" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": { "x": { "$ref": "#/$defs/coord" }, "y": { "$ref": "#/$defs/coord" } }
+        }
+      ]
+    }
+  }
+}

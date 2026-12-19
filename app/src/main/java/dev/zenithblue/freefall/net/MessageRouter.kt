@@ -1,0 +1,106 @@
+package dev.zenithblue.freefall.net
+
+import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import dev.zenithblue.freefall.Harness
+import dev.zenithblue.freefall.act.ActionDispatcher
+import dev.zenithblue.freefall.arbiter.AgentState
+import dev.zenithblue.freefall.bench.ReactBench
+import dev.zenithblue.freefall.capture.FrameCapture
+import dev.zenithblue.freefall.state.StateHub
+import dev.zenithblue.freefall.ui.BenchActivity
+import kotlin.concurrent.thread
+
+/**
+ * Turns protocol messages into calls on the harness, and fans outgoing messages out to
+ * every connected controller (the remote one and any local executor).
+ */
+class MessageRouter(private val h: Harness) {
+
+    fun broadcast(json: String) {
+        h.controller.send(json)
+        h.local.broadcast(json)
+    }
+
+    /** [tRecvNs] must be taken the moment the frame arrived. */
+    fun onMessage(text: String, tRecvNs: Long) {
+        when (val m = Protocol.parseInbound(text)) {
+            is Inbound.Act -> {
+                ReactBench.onActReceived(tRecvNs)
+                h.dispatcher.submit(ActionDispatcher.Batch(m.aid, m.seq, m.actions, tRecvNs))
+            }
+            is Inbound.BadAct -> {
+                h.timeline.add(tRecvNs, "act", "${m.aid} bad_action: ${m.reason}")
+                broadcast(Protocol.actionResult(m.aid, 0, "bad_action", tRecvNs, tRecvNs, tRecvNs, null, h.hub.latestSeq))
+            }
+            Inbound.GetState -> sendFullState()
+            is Inbound.GetFrame -> thread(name = "ff-frame", isDaemon = true) {
+                val frame = FrameCapture.capture(m.maxSide)
+                broadcast(
+                    if (frame == null) {
+                        Protocol.frameError(m.req, if (FrameCapture.ready) "capture_failed" else "no_consent")
+                    } else {
+                        Protocol.frame(m.req, frame.jpegB64, frame.w, frame.h, frame.tCaptureNs)
+                    }
+                )
+                h.timeline.add("frame", if (frame == null) "${m.req} failed" else "${m.req} ${frame.w}x${frame.h}")
+            }
+            is Inbound.Highlight -> {
+                val found = h.hub.resolve(m.id, null) as? StateHub.Resolution.Found
+                val node = found?.node?.handle as? AccessibilityNodeInfo
+                if (node != null) {
+                    val r = Rect()
+                    node.getBoundsInScreen(r)
+                    h.overlay.highlight(r, m.ms.toLong())
+                }
+            }
+            is Inbound.Say -> h.overlay.say(m.text)
+            is Inbound.Confirm -> h.confirm.onController(m.aid, m.i, m.ok)
+            Inbound.Resume -> {
+                // A refused resume is answered by repeating the current state of the agent.
+                if (h.arbiter.resumeByController()) {
+                    if (h.arbiter.state == AgentState.RUNNING) broadcast(Protocol.resumed(SystemClock.elapsedRealtimeNanos()))
+                } else if (h.arbiter.state == AgentState.STOPPED) {
+                    broadcast(Protocol.stopped("user"))
+                } else {
+                    broadcast(Protocol.paused("user", h.arbiter.lastUserActivity))
+                }
+            }
+            Inbound.Stop -> h.arbiter.stop("controller")
+            is Inbound.BenchStart -> startBench(m)
+            is Inbound.Invalid -> {
+                h.timeline.add(tRecvNs, "net", "ignored message: ${m.reason}")
+                broadcast(Protocol.error(m.reason))
+            }
+        }
+    }
+
+    /** Sends the latest full state to everyone, building one first when there is none. */
+    fun sendFullState() {
+        val json = h.hub.latestFullJson()
+        if (json != null) {
+            broadcast(json)
+        } else {
+            h.hub.requestFull()
+            h.service.requestBuild()
+        }
+    }
+
+    private fun startBench(m: Inbound.BenchStart) {
+        try {
+            h.arbiter.markSelf(1500)
+            h.service.startActivity(
+                Intent(h.service, BenchActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(BenchActivity.EXTRA_VARIANT, m.variant)
+                    .putExtra(BenchActivity.EXTRA_MODE, m.mode)
+                    .putExtra(BenchActivity.EXTRA_N, m.n)
+            )
+            h.timeline.add("bench", "start requested by controller: ${m.variant} ${m.mode} n=${m.n}")
+        } catch (e: Exception) {
+            broadcast(Protocol.error("bench_start failed"))
+        }
+    }
+}

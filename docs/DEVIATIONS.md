@@ -1,0 +1,68 @@
+# Deviations from the M1 spec
+
+Where the code differs from `03-m1-harness-spec.md` / `04-protocol.md`, and why. Each one is the closest sane behaviour that could be found. Nothing here was checked on a device or an emulator: the build machine had no KVM, so see the "Not verified" list at the end.
+
+## State and ids
+
+1. **Stable-id key (03 §4).** The spec's key includes a coarse bounds bucket for every node. That contradicts the required test "inserting one element at the top leaves existing ids unchanged": an inserted row shifts every row below it, so every bucket, and with it every id, would change. It would also change ids on every scroll.
+   Now: key = (node package if foreign, rid, className, first 40 chars of text-or-desc, occurrence index among nodes with the same rid/class/label). The 50/1000 bounds bucket is added **only for nodes that have neither a rid nor a label**, where position is all there is. The "sibling index among nodes with the same rid/class" is counted among nodes that also share the label, otherwise a row inserted on top would renumber all rows below it.
+2. **Clickable rows are folded (03 §3).** The keep rule would emit a clickable row plus its title and summary as three nodes; Settings home would then be well over the 1.5 KB target. A clickable, long-clickable or checkable node with no text of its own takes the texts of its non-interactive descendants (joined with `; `, max 80 chars) and those text nodes are dropped. This matches the example in 04 (`e7` is a full-width `btn` with the row title). Guards: at most 4 texts, and the container must cover at most 35% of the screen, so a clickable page background does not swallow the page.
+3. **Unlabeled switches and checkboxes borrow the row label**, as in the 04 example (`e9`, `sw`, "Dark theme").
+4. **Password text is never sent.** A node with the `p` flag has no `t`.
+5. **Windows (03 §3).** Included: application windows, the IME, and system windows that are focused, active or cover at least a quarter of the screen (dialogs, the open notification shade). Skipped: the status bar and navigation bar (small system windows whose clock and battery would cause a diff every minute) and the app's own overlay windows.
+6. **`act` (03 §3).** "Last WINDOW_STATE_CHANGED className" would also pick up dialogs and popups and then never return to the activity when they close. Only classes that the package manager knows as activities are tracked, per package. If the package is not visible to the app, a name heuristic is used.
+7. **Diff (03 §5).** A full `state` is also sent when rotation, IME visibility or `trunc` changes. A rebuild that changes nothing (same nodes, same `stable` and `loading`) is **not sent** and does not consume a `seq`. A `chg` entry carries only the fields that changed; a field that became empty is sent as `""`.
+8. **`loading` (03 §5).** "WebView content-changed within 300 ms" is implemented as: a WebView is on screen and any WINDOW_CONTENT_CHANGED event arrived in the last 300 ms. Finding out for each event whether it came from inside a WebView would mean walking up the tree on the main thread at `notificationTimeout=0`.
+9. **Size test.** `≤ 1.5 KB` is checked on a hand-built Settings-like fixture (search bar, list, ten two-line rows), not on a dump from a real device.
+
+## Actions and safety
+
+10. **`seq` on `act` (04).** When `seq` names the previous state, ids are looked up there first, then in the latest. Otherwise latest first, then previous.
+11. **Waiting between actions (03 §6).** After a device action the dispatcher waits for the first stable state before the next action and before sending `action_result` (so the result carries `t_next_stable_ns`). If the action causes no accessibility event within 300 ms, it does not wait further and `t_next_stable_ns` is `null`. The wait gives up after 2 s.
+12. **`wait{until:"stable"}`** returns at once when the screen is already stable and no event is pending; otherwise it waits up to 5 s, then `timeout`.
+13. **`type` + `submit` on API 28–29** returns `not_actionable`: `ACTION_IME_ENTER` exists from API 30.
+14. **Confirm gate scope (03 §8).** CONFIRM applies to `tap` and `long_press`, to `type` only with `submit:true`, and to `key enter`. Plain typing next to a Send button would otherwise ask for confirmation on every keystroke batch. Words match as whole words, so "Display" does not match "play" and "Recall" does not match "call". Coordinate taps are hit-tested against the latest state to find the target.
+15. **Confirm outcomes.** User *Allow* → proceed at once. User *Cancel* → `cancelled_by_user`. Controller `ok:false` → `blocked:denied`. Controller `ok:true` → proceeds when the countdown ends (the user keeps the rest of the 3 s to cancel). No approval → `timeout`.
+16. **Denylist.** In a denylisted package everything is blocked except `key back/home/recents/notifications/quick_settings`, `open_app` and `open_url`, so the agent can leave. `open_app` of a denylisted package is blocked.
+17. **`open_url`** adds `CATEGORY_BROWSABLE`. Non-http(s) URLs are `bad_action` at parse time.
+18. **`swipe.ms`** is optional (default 250). Batches over 8 actions are `bad_action`.
+
+## Touch arbiter
+
+19. **Own-action window (03 §7).** The spec hides events for `[t_exec_start, t_exec_end + 300 ms]`. A tap that opens a new screen, or `open_app`, produces WINDOW_STATE_CHANGED later than that, so the agent would pause itself after most actions. Now there are two masks:
+    - **touches** (the 1×1 watcher): only while one of our own gestures is in flight, plus 300 ms. `performAction` clicks inject no touch, so a real touch during them pauses at once.
+    - **accessibility events**: from the start of a device action until 300 ms after the screen settles, but at least 1 s after the action (3 s for `open_app`, `open_url` and global keys), and at most 3 s.
+    `wait`, `done` and `escalate` set no mask.
+20. **Event-based pause can be switched off** in the app ("Treat clicks, scrolls and screen changes as my activity"). On by default, as specified. Apps that scroll or change windows by themselves would otherwise keep the agent paused; with the switch off only real touches and hardware keys pause it.
+21. **Touches on the app's own pill and confirm sheet** are not user activity. They reach the watcher as ACTION_OUTSIDE like any other touch, so a touch is judged 40 ms after it arrives, once the pill or sheet had the chance to claim it.
+22. **Events from the app's own overlay windows** (pill text, confirm countdown, sheet buttons) are ignored by window id: they are neither a screen change nor the user. States of the app's own screens are still sent like any other screen, but they are not written to the timeline, because the main screen shows the timeline and would otherwise change itself forever.
+23. **Resume.** A tap on the pill resumes at once (it is the user). A controller `resume` is refused within `resumeIdleMs` of the last user activity; the app answers a refused `resume` by sending `paused` again (or `stopped`). From STOPPED only the user can restart: the pill opens the app, which has a "Set to Running" button. `stop` from the controller is reported as `{"type":"stopped","by":"controller"}`.
+24. **Hardware keys** other than the volume keys count as user activity (02 §2.4: "any user touch or key"). Volume keys are never swallowed.
+25. **In-flight gestures** cannot be cancelled through the accessibility API. A real touch cancels an injected gesture at the system level; on a controller `stop` or the volume-key stop, a swipe in flight (max 5 s) runs to its end and everything after it is dropped.
+26. **`bench_start` from the controller does not undo a user pause.** If the agent is not RUNNING the run does not start and the bench screen says why.
+
+## Networking and capture
+
+27. **LocalServer (03 §10)** is a small hand-written RFC 6455 server (`net/MiniWsServer.kt`, JDK sockets only, text frames) instead of Ktor CIO. It could be tested on the JVM against a real WebSocket client, and it saves a large dependency. It binds to 127.0.0.1 only, refuses requests that carry an `Origin` header (web pages), and, when a token is set in the app, requires it as `?token=` or `Authorization: Bearer`. Without a token any app on the phone could drive it, which is why it is off by default.
+28. **`hello`** is also sent to local clients. A new connection gets a full `state` right after it.
+29. **Unknown or malformed messages** are answered with `{"v":1,"type":"error","reason":"..."}` (not in 04). An `act` whose actions do not parse gets one `action_result` with `i:0` and `err:"bad_action"`; none of its actions run.
+30. **`frame` errors (04).** When there is no MediaProjection consent or no frame arrives: `{"v":1,"type":"frame","req":"f3","err":"no_consent"|"capture_failed"}`.
+31. **Frame capture (03 §9).** Android 14+ allows one virtual display per consent, so the display is created once per session at up to 1344 px on the long side and has **no surface between requests** (nothing is rendered or streamed). A request attaches a reader, takes one frame, scales it to `max_side`, detaches. It needs a foreground service of type `mediaProjection` and the matching permissions.
+32. **Cleartext.** `usesCleartextTraffic="true"`, because `ws://` to a controller on the LAN is a supported setup. Use `wss://` anywhere else.
+33. **`bench` message** carries an extra `"ok"` field.
+
+## Benchmark
+
+34. **WebView variant.** `assets/react.html` is a byte-for-byte copy of `docs/bench/react.html`. `t_visible` and `t_clicked` come from a hook injected after page load (a MutationObserver on the button's style, and a click listener) that calls a JavaScript bridge; the timestamps are taken on the native side.
+35. **Runs** are started from the bench screen (B1–B4 buttons) or by `bench_start`. A trial that does not complete within 8 s of TARGET showing is written with `ok=0`. Statistics leave out failed trials and the first trial.
+
+## UI
+
+36. Plain platform views (no Compose, no Material library) to keep the dependency list to AndroidX core, coroutines, kotlinx-serialization-json and OkHttp. JSON is built and parsed with the kotlinx-serialization-json element API, so the serialization compiler plugin is not needed.
+
+## Not verified (no device or emulator was available)
+
+- Everything under "On device / emulator" in `06-acceptance-tests.md`.
+- **The 1×1 `FLAG_WATCH_OUTSIDE_TOUCH` accessibility overlay on API 34+** (03 §7 asks for the result here): implemented, **not tested**. If it does not deliver ACTION_OUTSIDE on some version, user touches are only seen through accessibility events (item 19) and hardware keys.
+- Whether a full-screen non-touchable accessibility overlay marks touches as obscured for apps on API 28–30 (it is exempt as a trusted overlay from API 31).
+- Background activity starts from the service (`open_app`, `open_url`, `bench_start`), MediaProjection on API 34–36, WebView accessibility nodes, and the benchmark itself. No latency number has been measured.
