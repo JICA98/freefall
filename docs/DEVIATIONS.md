@@ -155,7 +155,7 @@ Two checks failed in that run, both because the test script looked at the screen
 - "The finger is drawn for … type": the script searched for a search bar before Settings was up, found the launcher's, and never got to type. The app drew the finger for tap, long press, swipe, scroll, back, home and open app in that check, and for `type` in two earlier checks of the same run.
 - "`open_app` with an app's name": the script read the package 230 ms before the launcher's state arrived after `key home`. Both names opened Settings and the unknown name was refused, as before.
 
-The script was changed after the run to wait for the screen in both places. That change has not run on this branch.
+The script was changed after the run: in both places it now waits for the screen, and after any action it waits for a state newer than the action's answer before it reads the screen (an action is answered before its screen is reported). That change has not run on this branch.
 
 The pictures in `docs/ui/` are from the same run.
 

@@ -170,6 +170,8 @@ class Hub:
         self.ids = c.Ids()
         self.connections = 0
         self.get_state_sent = 0
+        # When the last action that can change the screen was answered (see settle).
+        self.acted_at = 0.0
         self.on_state: Callable[[], Awaitable[None]] | None = None
 
     # -- connection
@@ -284,12 +286,22 @@ class Hub:
                 return False
             await self.tick(min(left, 0.5))
 
+    # How long after an action's answer its screen may still be on the way.
+    AFTER_ACT_S = 1.2
+
     async def settle(self, quiet: float = 0.7, timeout: float = 6.0) -> None:
-        """Waits until the screen copy is stable and nothing new arrived for [quiet] seconds."""
+        """Waits until the screen copy is stable and nothing new arrived for [quiet] seconds.
+
+        An action is answered before the screen it leads to is reported (a scroll answers in a
+        few ms, its state follows several hundred ms later). So after an action this also waits
+        for a state newer than the answer, or for AFTER_ACT_S when none comes.
+        """
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            now = time.monotonic()
             last = max((t for t, m in self.msgs if m.get("type") in ("state", "diff")), default=0.0)
-            if self.screen.meta.get("stable") and time.monotonic() - last >= quiet:
+            fresh = last >= self.acted_at or now - self.acted_at >= self.AFTER_ACT_S
+            if self.screen.meta.get("stable") and now - last >= quiet and fresh:
                 return
             await asyncio.sleep(0.1)
 
@@ -313,6 +325,8 @@ class Hub:
                 if m.get("type") == "action_result" and m.get("aid") == aid:
                     results.append(m)
                     if not m.get("ok") or m.get("i") == len(actions) - 1:
+                        if any("wait" not in a for a in actions):
+                            self.acted_at = self.msgs[i - 1][0]
                         return results
             await self.tick(deadline - time.monotonic())
         return results
