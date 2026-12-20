@@ -425,24 +425,38 @@ class Run:
             self.dump_screen(f"{what or 'target'} not found")
         return node
 
+    def where(self) -> str:
+        m = self.hub.screen.meta
+        return f"{m.get('pkg') or '?'}{m.get('act') or ''} n={len(self.hub.nodes())}"
+
     async def open_app(self, pkg: str, timeout: float = 8) -> bool:
         hub = self.hub
+        since = hub.mark()
         results = await hub.act({"open_app": pkg})
         if not Hub.ok(results):
             log(f"  open_app {pkg} answered {Hub.err(results)}")
             return False
+        # When the app was in front already, wait for what the launch changed, if anything.
+        await hub.wait(lambda m: m.get("type") in ("state", "diff"), since, 2.5)
         await hub.wait_screen(lambda h: h.pkg() == pkg, timeout)
-        await hub.settle()
+        await hub.settle(quiet=1.0)
+        log(f"  open_app {pkg}: now at {self.where()}")
         return hub.pkg() == pkg
 
     async def goto_main(self) -> bool:
         """The app's main screen in front (a launch may land on the bench screen)."""
+        hub = self.hub
         if not await self.open_app(PKG):
             return False
-        if self.hub.find(text_starts("B1 ")) is not None:
-            await self.hub.act({"key": "back"})
-            await self.hub.settle()
-        return self.hub.pkg() == PKG
+        for _ in range(3):
+            if hub.find(text_starts("B1 ")) is None:
+                break
+            since = hub.mark()
+            await hub.act({"key": "back"})
+            await hub.wait(lambda m: m.get("type") in ("state", "diff"), since, 2.5)
+            await hub.settle(quiet=1.0)
+            log(f"  key back: now at {self.where()}")
+        return hub.pkg() == PKG and hub.find(text_starts("B1 ")) is None
 
     async def goto_bench(self) -> bool:
         hub = self.hub
@@ -556,7 +570,8 @@ def set_service(adb: Adb, on: bool) -> None:
 
 def enable_from_app(adb: Adb) -> bool:
     """Turns the service on the way a person does: app button, system settings, Allow."""
-    adb.shell(f"am start -n {PKG}/.ui.MainActivity")
+    # Started the way a launcher does it, so that a later open_app brings this same task back.
+    adb.shell(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.ui.MainActivity")
     time.sleep(3)
     if not ui_tap(adb, lambda n: n.get("text", "").lower() == "open accessibility settings", "the app's 'Open accessibility settings' button"):
         return False
@@ -1134,15 +1149,36 @@ def press_volume_down_twice(adb: Adb, logcat: Logcat, is_emulator: bool) -> str:
             log(f"  sendevent on {device}: {out.strip()[:200]}")
         if seen(mark):
             return tried[-1]
+        # Emulator images let the shell become root, which may write to the input device.
+        mark = logcat.mark()
+        code, out = adb.shell(f"su 0 sh -c '{press}; sleep 0.3; {press}'", timeout=20)
+        tried.append(f"written to input device “{name}” as root")
+        if out.strip():
+            log(f"  sendevent as root on {device}: {out.strip()[:200]}")
+        if seen(mark):
+            return tried[-1]
     if is_emulator:
         mark = logcat.mark()
+        watcher = subprocess.Popen(adb.base + ["shell", "getevent", "-l"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        time.sleep(0.5)
         for _ in range(2):
             code, out = adb.run("emu", "event", "send", "EV_KEY:KEY_VOLUMEDOWN:1", "EV_KEY:KEY_VOLUMEDOWN:0", timeout=20)
             time.sleep(0.3)
         log(f"  emulator console answered: {out.strip()[:120]}")
         tried.append("sent through the emulator console")
-        if seen(mark):
+        ok = seen(mark)
+        watcher.terminate()
+        try:
+            raw = watcher.communicate(timeout=5)[0].decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            raw = ""
+        keys = [line.strip() for line in raw.splitlines() if "EV_KEY" in line]
+        log(f"  key events the device's input layer saw meanwhile: {keys[:6] or 'none'}")
+        if ok:
             return tried[-1]
+    _, dump = adb.shell("dumpsys accessibility", timeout=20)
+    hints = [line.strip()[:160] for line in dump.splitlines() if re.search(r"freefall|filter|KeyEvent|capabilit", line, re.I)]
+    log(f"  accessibility service state: {hints[:12]}")
     return "tried: " + ("; ".join(tried) if tried else "no key input device found")
 
 

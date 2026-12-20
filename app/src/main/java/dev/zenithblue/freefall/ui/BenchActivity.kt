@@ -45,7 +45,9 @@ class BenchActivity : Activity(), ReactBench.Ui {
     private var variant = "native"
 
     private val showTarget = Runnable {
-        tvWaiting.text = "Target visible"
+        // Only the button changes (docs/05). Android sends the first content change of a window
+        // at once and holds back the following ones for 100 ms, so changing another view first
+        // would delay the news about TARGET by that long.
         btnTarget.visibility = View.VISIBLE
         ReactBench.onVisible(SystemClock.elapsedRealtimeNanos())
         handler.postDelayed(trialTimeout, TRIAL_TIMEOUT_MS)

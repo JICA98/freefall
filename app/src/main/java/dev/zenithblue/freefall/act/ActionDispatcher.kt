@@ -87,9 +87,12 @@ class ActionDispatcher(private val h: Harness) {
 
     private fun now(): Long = SystemClock.elapsedRealtimeNanos()
 
-    /** Opening an app, a URL or a system screen keeps changing windows for seconds. */
+    /**
+     * Opening an app, a URL or a system screen keeps changing windows for seconds. So can a
+     * tap: on the API 34 emulator the screen a tap opened reported itself 1.0 s later.
+     */
     private fun holdMsFor(action: Action): Long = when (action) {
-        is Action.OpenApp, is Action.OpenUrl -> TouchArbiter.LAUNCH_HOLD_MS
+        is Action.OpenApp, is Action.OpenUrl, is Action.Tap, is Action.LongPress -> TouchArbiter.LAUNCH_HOLD_MS
         is Action.Key -> if (action.key == KeyName.ENTER) TouchArbiter.HOLD_MS else TouchArbiter.LAUNCH_HOLD_MS
         else -> TouchArbiter.HOLD_MS
     }
