@@ -52,6 +52,28 @@ sealed class Inbound {
     object Stop : Inbound()
     /** [debounceMs] is null when the controller did not ask for one (the app's setting is used). */
     data class BenchStart(val variant: String, val n: Int, val mode: String, val debounceMs: Int? = null) : Inbound()
+    /** Work for the on-device executor (docs/09 §3): passed on to it as it came. */
+    data class Subgoal(val sg: String, val subgoal: String, val goal: String) : Inbound()
+
+    /** The on-device executor reports one step it decided. [json] is the message as it came. */
+    data class ExecStep(
+        val sg: String,
+        val step: Int,
+        val promptTokens: Int,
+        val cachedTokens: Int,
+        val generatedTokens: Int,
+        val prefillMs: Double,
+        val generateMs: Double,
+        val totalMs: Double,
+        val tReadyNs: Long,
+        val tDecidedNs: Long,
+        val tDispatchNs: Long,
+        val ok: Boolean,
+        val json: String,
+    ) : Inbound()
+
+    /** The on-device executor says how it is doing: loading, ready, unavailable. */
+    data class ExecStatus(val state: String, val detail: String, val model: String, val json: String) : Inbound()
     data class Invalid(val reason: String) : Inbound()
 }
 
@@ -60,6 +82,7 @@ object Protocol {
     const val V = 1
     const val DEFAULT_FRAME_SIDE = 672
     const val MAX_SAY = 600
+    const val MAX_SUBGOAL = 500
     const val DEFAULT_NOTICE_MS = 20_000
 
     // ---- app -> controller -------------------------------------------------------------
@@ -333,9 +356,50 @@ object Protocol {
                 val debounce = int(obj["debounce_ms"])?.coerceIn(30, 300)
                 Inbound.BenchStart(variant, (int(obj["n"]) ?: 30).coerceIn(1, 500), mode, debounce)
             }
+            "subgoal" -> {
+                val subgoal = string(obj["subgoal"])?.trim().orEmpty()
+                if (subgoal.isEmpty()) return Inbound.Invalid("subgoal needs subgoal")
+                Inbound.Subgoal(
+                    sg = (string(obj["sg"]) ?: "").take(64),
+                    subgoal = subgoal.take(MAX_SUBGOAL),
+                    goal = (string(obj["goal"])?.trim().orEmpty()).take(MAX_SUBGOAL),
+                )
+            }
+            "exec_step" -> Inbound.ExecStep(
+                sg = (string(obj["sg"]) ?: "").take(64),
+                step = int(obj["step"]) ?: 0,
+                promptTokens = int(obj["prompt_tokens"]) ?: 0,
+                cachedTokens = int(obj["cached_tokens"]) ?: 0,
+                generatedTokens = int(obj["generated_tokens"]) ?: 0,
+                prefillMs = double(obj["prefill_ms"]),
+                generateMs = double(obj["generate_ms"]),
+                totalMs = double(obj["total_ms"]),
+                tReadyNs = long(obj["t_ready_ns"]),
+                tDecidedNs = long(obj["t_decided_ns"]),
+                tDispatchNs = long(obj["t_dispatch_ns"]),
+                ok = (obj["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false,
+                json = text,
+            )
+            "exec_status" -> Inbound.ExecStatus(
+                state = (string(obj["state"]) ?: return Inbound.Invalid("exec_status needs state")).take(24),
+                detail = (string(obj["detail"]) ?: "").take(300),
+                model = (string(obj["model"]) ?: "").take(200),
+                json = text,
+            )
             else -> Inbound.Invalid("unknown type ${type?.take(24)}")
         }
     }
+
+    /** A subgoal as the app passes it to the on-device executor. */
+    fun subgoal(sg: String, subgoal: String, goal: String): String = msg("subgoal") {
+        put("sg", sg)
+        put("subgoal", subgoal)
+        put("goal", goal.ifEmpty { subgoal })
+    }
+
+    private fun double(el: JsonElement?): Double = (el as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull() ?: 0.0
+
+    private fun long(el: JsonElement?): Long = (el as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: 0L
 
     private val didRe = Regex("[A-Za-z0-9_.-]{1,32}")
 

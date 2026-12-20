@@ -50,7 +50,16 @@ class Settings(context: Context) {
         get() = prefs.getString(KEY_SPEED, "balanced") ?: "balanced"
         set(value) = prefs.edit().putString(KEY_SPEED, value).apply()
 
-    /** "device", "cloud" or "auto". A placeholder until the on-device executor exists. */
+    /** Where the on-device model is downloaded from, and what its SHA-256 must be (Developer → On-device model). */
+    var modelUrl: String
+        get() = prefs.getString(KEY_MODEL_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_MODEL_URL, value).apply()
+
+    var modelSha256: String
+        get() = prefs.getString(KEY_MODEL_SHA, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_MODEL_SHA, value).apply()
+
+    /** "device", "cloud" or "auto": who picks each step (exec/ExecutorHost.plan). */
     var executor: String
         get() = prefs.getString(KEY_EXECUTOR, "auto") ?: "auto"
         set(value) = prefs.edit().putString(KEY_EXECUTOR, value).apply()
@@ -120,6 +129,8 @@ class Settings(context: Context) {
         private const val KEY_INSTRUCTIONS = "custom_instructions"
         private const val KEY_SPEED = "action_speed"
         private const val KEY_EXECUTOR = "executor"
+        private const val KEY_MODEL_URL = "model_url"
+        private const val KEY_MODEL_SHA = "model_sha256"
         private const val KEY_REPLY_SP = "reply_text_sp"
         private const val KEY_OPACITY = "bar_opacity"
         private const val KEY_ACCENT = "accent"

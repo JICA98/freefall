@@ -15,6 +15,35 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // The on-device executor's native library (docs/09 §3). arm64 is what phones have;
+        // -Pff.abis=arm64-v8a,x86_64 adds the emulator's ABI for the CI device job.
+        val abis = (project.findProperty("ff.abis") as String? ?: "arm64-v8a").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        ndk {
+            abiFilters += abis
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DCMAKE_BUILD_TYPE=Release"
+                arguments += "-DANDROID_STL=c++_static"
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                targets += "ff_executor"
+                // CI keeps compiled objects between runs: llama.cpp is most of the build time.
+                if (System.getenv("FF_CCACHE") == "1") {
+                    arguments += "-DCMAKE_C_COMPILER_LAUNCHER=ccache"
+                    arguments += "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+                }
+            }
+        }
+    }
+
+    ndkVersion = "27.3.13750724"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {

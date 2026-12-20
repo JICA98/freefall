@@ -24,6 +24,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   draw circle e9 [label]         draw pointer e22          draw arrow [x y] e14
   draw note 120 700 text         draw note e9 text         draw path 100 100 140 120 180 160 [closed]
   clear [d1 d2]                  (no ids = every drawing)   demo (the docs/08 §12 script)
+  subgoal Open Display | Turn on dark theme   (work for the on-device executor; the goal follows the |)
   raw {"v":1,...} | help | quit
 """
 from __future__ import annotations
@@ -190,6 +191,11 @@ class Ids:
         self.a = 0
         self.f = 0
         self.d = 0
+        self.s = 0
+
+    def sg(self) -> str:
+        self.s += 1
+        return f"s{self.s}"
 
     def did(self) -> str:
         self.d += 1
@@ -261,6 +267,13 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
         if not args:
             raise CommandError("status takes a text")
         return {"v": V, "type": "status", "text": " ".join(args)}
+    if cmd == "subgoal":
+        # Work for the on-device executor (docs/09 §3): "subgoal <what to do> [| <the overall goal>]".
+        text = line.split(None, 1)[1].strip() if len(line.split(None, 1)) > 1 else ""
+        sub, _, goal = text.partition("|")
+        if not sub.strip():
+            raise CommandError("subgoal takes a text, and the overall goal after a |")
+        return {"v": V, "type": "subgoal", "sg": ids.sg(), "subgoal": sub.strip(), "goal": goal.strip() or sub.strip()}
     if cmd == "notice":
         if not args:
             raise CommandError("notice takes a text [ms]")
@@ -378,6 +391,15 @@ def describe(msg: dict, screen: Screen) -> str:
         return f"frame {msg.get('req')}: {msg.get('w')}x{msg.get('h')} jpeg, {len(msg.get('jpeg_b64', '')) * 3 // 4} bytes"
     if t == "user_text":
         return f"the user typed: {msg.get('text')}"
+    if t == "exec_status":
+        model = f" ({msg.get('model')})" if msg.get("model") else ""
+        return f"on-device executor {msg.get('state')}: {msg.get('detail')}{model}"
+    if t == "exec_step":
+        return (
+            f"executor step {msg.get('step')} of {msg.get('sg')}: {msg.get('prompt_tokens')} prompt tokens, "
+            f"{msg.get('cached_tokens')} cached, prefill {msg.get('prefill_ms')} ms, generate {msg.get('generate_ms')} ms, "
+            f"total {msg.get('total_ms')} ms{'' if msg.get('ok') else ' (action refused)'}: {msg.get('out')}"
+        )
     if t == "user_voice":
         return f"microphone {msg.get('state')}"
     if t == "draw_closed":

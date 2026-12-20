@@ -135,3 +135,19 @@ This is also the **executor's output format** in later milestones, so keep the p
 - `clear`: removes the named drawings, or all of them without `dids`.
 
 Guide and do need no mode: a planner sends `draw` to show something and `act` to do it.
+
+**The on-device executor** (docs/09 §3)
+
+The executor is a second client of this protocol. It runs in a process of its own on the phone and connects to the app's local server; what it sends is an ordinary `act`. Three messages exist for it.
+
+```json
+{"v":1,"type":"subgoal","sg":"s3","subgoal":"Open Display settings","goal":"Turn on dark theme"}
+```
+Controller → app. Work for the on-device executor; the app passes it on as it is (`goal` defaults to `subgoal`). A new `subgoal` replaces the one in work. The executor then acts on each settled screen until it sends `done` or `escalate`, which the controller sees as an `action_result` like any other. When no executor runs on the phone the app answers with `error`. `stop` stops it like everything else; after a user touch it waits for `resumed`.
+
+```json
+{"v":1,"type":"exec_status","state":"ready","detail":"4 threads, pinned to the big cores, loaded in 2300 ms","model":"ff-exec-08b | 812 MB | 0.80 B parameters | context 2048"}
+{"v":1,"type":"exec_step","sg":"s3","step":2,"seq":41,"aid":"x7","prompt_tokens":730,"cached_tokens":726,"generated_tokens":9,
+ "prefill_ms":80.2,"generate_ms":412.0,"total_ms":655.1,"t_ready_ns":0,"t_decided_ns":0,"t_dispatch_ns":0,"ok":true,"out":"{\"a\":[{\"tap\":\"e3\"}]}"}
+```
+Executor → app, and passed on to the controller. `exec_status.state` is `loading`, `ready` or `unavailable` (with the reason in `detail`). `exec_step` is one decision of the model: `total_ms` runs from the state being ready (`t_ready_ns`) to the dispatcher starting on the first action (`t_dispatch_ns`); `cached_tokens` is how much of the prompt came from the model's cache; `ok` is whether that first action was accepted; `out` is what the model wrote (its own ids, at most 200 characters). The values in the example are made up to show the format.

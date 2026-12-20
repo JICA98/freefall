@@ -95,6 +95,28 @@ class MessageRouter(private val h: Harness) {
             }
             Inbound.Stop -> h.arbiter.stop("controller")
             is Inbound.BenchStart -> startBench(m)
+            is Inbound.Subgoal -> {
+                // Work for the on-device executor, from a planner or from a test client.
+                if (h.executor.submit(m.sg, m.subgoal, m.goal)) {
+                    h.timeline.add(tRecvNs, "exec", "subgoal ${m.sg} passed on (${m.subgoal.length} characters)")
+                } else {
+                    broadcast(Protocol.error("subgoal: no on-device executor runs on this phone (${h.executor.line()})"))
+                }
+            }
+            is Inbound.ExecStep -> {
+                h.executor.onStep(m)
+                h.latencyLog.appendStep(m)
+                h.timeline.add(
+                    tRecvNs, "exec",
+                    "step ${m.step} of ${m.sg}: ${m.promptTokens} prompt tokens, ${m.cachedTokens} cached, " +
+                        "prefill ${m.prefillMs} ms, generate ${m.generateMs} ms, total ${m.totalMs} ms" + if (m.ok) "" else " (action refused)",
+                )
+                h.controller.send(m.json)   // a planner may want the numbers too
+            }
+            is Inbound.ExecStatus -> {
+                h.executor.onStatus(m)
+                h.controller.send(m.json)
+            }
             is Inbound.Invalid -> {
                 h.timeline.add(tRecvNs, "net", "ignored message: ${m.reason}")
                 broadcast(Protocol.error(m.reason))

@@ -17,14 +17,15 @@ The full design is in [`docs/`](docs/README.md). Where the code differs from the
 
 ## Build
 
-Needs JDK 17 or newer and the Android SDK (platform 35, build-tools 35).
+Needs JDK 17 or newer, the Android SDK (platform 35, build-tools 35), and for the on-device executor's native library the NDK 27.3.13750724 and CMake 3.22.1 (Gradle installs both when the SDK licences are accepted). llama.cpp is a git submodule:
 
 ```sh
+git submodule update --init --depth 1     # third_party/llama.cpp, pinned to tag b13550
 ./gradlew assembleDebug testDebugUnitTest
-# APK: app/build/outputs/apk/debug/app-debug.apk
+# APK: app/build/outputs/apk/debug/app-debug.apk (arm64; add -Pff.abis=arm64-v8a,x86_64 for an emulator)
 ```
 
-CI (`.github/workflows/android.yml`) runs the same command on every pull request, uploads the debug APK as the `freefall-debug-apk` artifact, and tests `tools/controller.py`.
+CI (`.github/workflows/android.yml`) runs the same build for both ABIs on every pull request, uploads the debug APK as the `freefall-debug-apk` artifact, runs the executor's native engine test (`tools/native_test.sh`), and tests `tools/controller.py`.
 
 ## Set up on a phone or emulator (Android 9+; the spec targets Android 14–16)
 
@@ -57,6 +58,29 @@ After you touch the phone the agent is paused until someone resumes it. So a ses
 
 Only a real touch on the screen or a hardware key pauses the agent. Pages that change by themselves (a live web page, a carousel) do not. The switch "Also treat clicks and scrolls that apps report as my activity" (on the Developer screen) is off by default; switched on, a click or scroll that an app reports while the agent is not acting pauses it too.
 
+## On-device executor
+
+The small model that picks each step can run on the phone (docs/09 §3): llama.cpp through JNI, in a process of its own, talking to the app over the same protocol as a controller. Settings → Executor chooses **On-device**, **Cloud** or **Auto** (on-device when the model is there). It needs two things that are not in this repository:
+
+- **The model**, `ff-exec-08b-q8_0.gguf` (about 812 MB). Developer → On-device model downloads it from an address you enter and checks it against a SHA-256 you enter, or imports a file. With a debug build the quickest way is adb:
+
+  ```sh
+  adb push ff-exec-08b-q8_0.gguf /data/local/tmp/
+  adb shell run-as dev.zenithblue.freefall mkdir -p files/models
+  adb shell run-as dev.zenithblue.freefall cp /data/local/tmp/ff-exec-08b-q8_0.gguf files/models/
+  ```
+
+- **The system text** the model was trained with, as `app/src/main/assets/executor_system.txt` before building, or pushed and copied the same way as `files/models/executor_system.txt`. Without it the executor does not start and says why.
+
+Then close and start Freefall once (or change the Executor setting) so it picks the files up. Home and Settings show the model's name and the last step's time. To give it work:
+
+- with no controller connected, type a request into the bar: it becomes the goal and the subgoal;
+- from a controller, `subgoal Open Display settings | Turn on dark theme` (subgoal, then the goal after `|`).
+
+Every step is a line in the timeline and a row in `logs/bench.csv` (Developer → Export logs): prompt tokens, tokens taken from the cache, prefill ms, generate ms and the total from "state ready" to "action dispatched". `python tools/exec_stats.py bench.csv` prints the median and p90 of those rows.
+
+**Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`), and the whole path was run on the CI emulator with the same stand-in. The real model has not been run by this code, and nothing has been measured on a phone: the timing targets of docs/09 §5 are open.
+
 ## Reference controller
 
 Python 3.11+, one dependency:
@@ -85,6 +109,7 @@ draw note 120 700 Dark theme is here    draw note e9 Under Display
 draw path 100 100 140 120 180 160       clear d1 d2               clear   (every drawing)
 demo     (the UI demo: status, a streamed reply, a circle on the first switch, a tap on it, a note, a notice)
 dump     (debug builds: saves the raw accessibility tree behind the state to logs/)
+subgoal Open Display settings | Turn on dark theme   (work for the on-device executor)
 confirm a18 0 yes    resume    stop    bench native 30
 ```
 
@@ -199,10 +224,13 @@ app/src/main/java/dev/zenithblue/freefall/
             Drawings, FingerPlan, BarModel, Palette
   notify/   SessionNotification (Stop and Close)
   task/     TaskLog (the last tasks on Home)
-  exec/     ModelView, PromptV1, ModelPrompt (the executor model's prompt, docs/10)
+  exec/     ModelView, PromptV1, ModelPrompt (the executor model's prompt, docs/10), ExecutorLoop (subgoal → steps),
+            ExecutorService (the :executor process), ExecutorHost, LlamaEngine + LlamaNative (JNI), ModelStore, CpuInfo
   bench/    ReactBench, DummyExecutor, BenchStats, LatencyLog
   log/      Timeline
   ui/       HomeActivity, OnboardingActivity, SettingsActivity, DeveloperActivity, FreefallTileService, BenchActivity, Settings
+app/src/main/cpp/                        ff_engine (llama.cpp wrapper with prefix reuse), its JNI face, CMakeLists
+third_party/llama.cpp                    git submodule, tag b13550
 app/src/main/assets/action.schema.json   JSON Schema of the action grammar
 tools/controller.py                       reference controller
 tools/executor_v1/                        to_v1.py (reference converter of the prompt format), make_golden.py
