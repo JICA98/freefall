@@ -24,6 +24,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -92,6 +94,11 @@ class OverlayController(
 
     /** Top of the keyboard in screen pixels while it is open for our field, else -1. */
     private var imeTop = -1
+    private var imePolls = 0
+    private var imeMissing = 0
+
+    /** did -> the screen (package/activity) its target belongs to. */
+    private val drawingScreens = HashMap<String, String>()
 
     /** True while the bar's window covers the app above the keyboard (see [CommandBarView]). */
     private var shielding = false
@@ -163,12 +170,6 @@ class OverlayController(
 
             val b = CommandBarView(service, palette, micStub, this)
             b.animated = animationScale > 0f
-            if (Build.VERSION.SDK_INT >= 30) {
-                b.setOnApplyWindowInsetsListener { _, insets ->
-                    onImeInset(insets.getInsets(WindowInsets.Type.ime()).bottom)
-                    insets
-                }
-            }
             val p = barBaseParams()
             barParams = p
             applyBarLayout(p)
@@ -384,6 +385,9 @@ class OverlayController(
     fun draw(items: List<DrawItem>) = main.post {
         for (item in items) {
             drawings[item.did] = item
+            // Element ids are per screen (StableIdGen): "e9" of Settings is not "e9" of the
+            // launcher. A drawing belongs to the screen that was up when it was drawn.
+            if (item.target != null) drawingScreens[item.did] = screenKey(lastState) else drawingScreens.remove(item.did)
             main.removeCallbacksAndMessages(item.did)
             if (item.ms > 0) main.postAtTime({ gone(item.did, "expired") }, item.did, SystemClock.uptimeMillis() + item.ms)
         }
@@ -402,13 +406,7 @@ class OverlayController(
             lastState = state
             if (drawings.isNotEmpty()) placeDrawings(reportGone = state.stable)
             val ime = state.nodes.firstOrNull { it.role == "ime" }
-            if (typing) {
-                if (ime != null) {
-                    onImeTop(ime.y1 * screenH() / 1000)
-                } else if (!state.ime && imeTop >= 0 && Build.VERSION.SDK_INT < 30) {
-                    exitTyping()
-                }
-            }
+            if (typing && ime != null) onImeTop(ime.y1 * screenH() / 1000)
         }
     }
 
@@ -416,12 +414,14 @@ class OverlayController(
         val c = canvas ?: return
         val state = lastState
         val nodes = state?.nodes?.associateBy { it.id } ?: emptyMap()
+        val here = screenKey(state)
         val w = screenW()
         val hgt = screenH()
         val placed = ArrayList<Placed>(drawings.size)
         val lost = ArrayList<String>()
         for (item in drawings.values) {
-            val p = Drawings.place(item, { id -> nodes[id]?.let { intArrayOf(it.x1, it.y1, it.x2, it.y2) } }, w, hgt, density)
+            val sameScreen = drawingScreens[item.did].let { it == null || it == here }
+            val p = Drawings.place(item, { id -> if (sameScreen) nodes[id]?.let { intArrayOf(it.x1, it.y1, it.x2, it.y2) } else null }, w, hgt, density)
             if (p != null) {
                 placed.add(p)
             } else if (reportGone && state != null) {
@@ -441,8 +441,11 @@ class OverlayController(
         }
     }
 
+    private fun screenKey(state: ScreenState?): String = if (state == null) "" else state.pkg + "/" + state.act
+
     private fun removeDrawing(did: String) {
         drawings.remove(did)
+        drawingScreens.remove(did)
         main.removeCallbacksAndMessages(did)
         canvas?.removeDrawing(did)
         closeButtons.remove(did)?.let { v ->
@@ -662,13 +665,77 @@ class OverlayController(
         applyBarLayout()
         b.field.requestFocus()
         showIme(b)
-        main.postDelayed({ if (typing) showIme(b) }, 150)
+        imePolls = 0
+        imeMissing = 0
+        main.removeCallbacks(imeWatch)
+        main.postDelayed(imeWatch, IME_POLL_MS)
         render()
     }
 
     private fun showIme(b: CommandBarView) {
         if (Build.VERSION.SDK_INT >= 30) b.field.windowInsetsController?.show(WindowInsets.Type.ime())
-        imm.showSoftInput(b.field, InputMethodManager.SHOW_IMPLICIT)
+        // Not SHOW_IMPLICIT: the keyboard may refuse an implicit request, and the user did tap the field.
+        imm.showSoftInput(b.field, 0)
+    }
+
+    /**
+     * Where the keyboard is, while the bar's field has it. The bar's window is small and sits at
+     * the top, so it gets no keyboard inset; the window list says where the keyboard is instead.
+     * The same look notices when the keyboard has gone (back key), which ends typing.
+     */
+    private val imeWatch = object : Runnable {
+        override fun run() {
+            val b = bar
+            if (!typing || b == null) return
+            imePolls++
+            val top = keyboardTop()
+            if (top > 0) {
+                imeMissing = 0
+                onImeTop(top)
+            } else if (shielding) {
+                if (++imeMissing >= IME_GONE_POLLS) {
+                    exitTyping()
+                    render()
+                    return
+                }
+            } else if (imePolls <= IME_ASK_POLLS && imePolls % 3 == 0) {
+                // The window may not have had focus yet when the keyboard was first asked for.
+                showIme(b)
+            }
+            main.postDelayed(this, IME_POLL_MS)
+        }
+    }
+
+    /** The top edge of the on-screen keyboard in pixels, or -1 when none is up. */
+    private fun keyboardTop(): Int {
+        try {
+            val ime = service.windows?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return -1
+            val r = Rect()
+            ime.getBoundsInScreen(r)
+            val h = screenH()
+            if (r.height() <= 0) return -1
+            if (r.top > h / 5) return r.top
+            // A keyboard window can be as large as the screen: its keys say where it really is.
+            val root = ime.root ?: return -1
+            var top = Int.MAX_VALUE
+            var visited = 0
+            val stack = ArrayDeque<AccessibilityNodeInfo>()
+            stack.addLast(root)
+            while (stack.isNotEmpty() && visited < 400) {
+                val n = stack.removeLast()
+                visited++
+                if (!n.isVisibleToUser) continue
+                if (n.childCount == 0) {
+                    n.getBoundsInScreen(r)
+                    if (r.height() > 0 && r.top > h / 5 && r.top < top) top = r.top
+                } else {
+                    for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+                }
+            }
+            return if (top == Int.MAX_VALUE) -1 else top
+        } catch (e: Exception) {
+            return -1
+        }
     }
 
     private fun exitTyping() {
@@ -677,6 +744,7 @@ class OverlayController(
         typing = false
         imeTop = -1
         shielding = false
+        main.removeCallbacks(imeWatch)
         try {
             imm.hideSoftInputFromWindow(b.field.windowToken, 0)
         } catch (e: Exception) {
@@ -685,15 +753,6 @@ class OverlayController(
         b.field.clearFocus()
         applyBarLayout()
         logPill()
-    }
-
-    private fun onImeInset(bottom: Int) {
-        if (!typing) return
-        if (bottom > 0) onImeTop(screenH() - bottom) else if (imeTop >= 0) {
-            // The keyboard went away (back key): typing is over.
-            exitTyping()
-            render()
-        }
     }
 
     private fun onImeTop(top: Int) {
@@ -1142,6 +1201,11 @@ class OverlayController(
         const val MENU_MS = 5000L
         const val CAPTURE_HIDE_MS = 34L
         const val REPLAY_DELAY_MS = 80L
+        const val IME_POLL_MS = 120L
+        /** Ask for the keyboard again during the first second and a half. */
+        const val IME_ASK_POLLS = 12
+        /** The keyboard counts as gone after it was missing this many looks in a row. */
+        const val IME_GONE_POLLS = 3
         const val AUTO_RESUME_COUNT_MS = 3000L
         private val PILL_TOKEN = Any()
     }

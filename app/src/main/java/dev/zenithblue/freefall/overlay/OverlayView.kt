@@ -541,7 +541,8 @@ class OverlayView(context: Context) : View(context) {
             DrawKind.NOTE -> {
                 rect.set(p.left, p.top, p.right, p.bottom)
                 val radius = 12f * density
-                fill.color = Palette.withAlpha(palette.surface or 0xFF000000.toInt(), (245 * alpha).toInt())
+                // Opaque: a note is read, and what is under it would show through the words.
+                fill.color = Palette.withAlpha(palette.surface or 0xFF000000.toInt(), (255 * alpha).toInt())
                 canvas.drawRoundRect(rect, radius, radius, fill)
                 stroke.color = outline
                 stroke.strokeWidth = density

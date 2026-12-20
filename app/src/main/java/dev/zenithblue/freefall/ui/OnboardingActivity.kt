@@ -97,7 +97,8 @@ class OnboardingActivity : Activity() {
                 status(page, on, "The service is on", "The service is off")
                 if (!on) {
                     Ui.primaryButton(page, "Open accessibility settings", palette.accent, palette.onAccent) {
-                        startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS))
+                        // A task of its own, so that coming back to Freefall shows Freefall and not the settings page.
+                        startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                     Ui.caption(page, "There, pick “Freefall agent” under downloaded apps and switch it on.", top = 8)
                 }
@@ -107,7 +108,7 @@ class OnboardingActivity : Activity() {
                     Ui.caption(help, "Android blocks this setting for apps that were not installed from a store. Allow it once:")
                     help.addView(RestrictedSteps(this, palette), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 132)).apply { topMargin = Ui.dp(this@OnboardingActivity, 10) })
                     Ui.button(help, "Open App info") {
-                        startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 }
                 next(page, if (on) "Next" else "Skip for now")

@@ -131,7 +131,7 @@ This is also the **executor's output format** in later milestones, so keep the p
 | `pointer` | `target` or `at` | the finger dot with a pulsing ring |
 | `path` | `pts` (2 to 200 points), optional `closed` | a freehand line |
 
-  `target` is an element id of a state. The drawing follows that element from state to state; when a stable state no longer has it, the drawing fades and the app sends `draw_gone`. `ms` hides a drawing after that many milliseconds (0 or absent: it stays). Every drawing has an X at its upper-left corner (an arrow has it at its tail); a tap on it sends `draw_closed`. A message with an item the app cannot read is answered with one `error` and nothing of it is drawn.
+  `target` is an element id of the screen that is up when `draw` arrives. The drawing follows that element from state to state; when a stable state no longer has it, or shows another package or activity (ids are per screen), the drawing fades and the app sends `draw_gone`. `ms` hides a drawing after that many milliseconds (0 or absent: it stays). Every drawing has an X at its upper-left corner (an arrow has it at its tail); a tap on it sends `draw_closed`. A message with an item the app cannot read is answered with one `error` and nothing of it is drawn.
 - `clear`: removes the named drawings, or all of them without `dids`.
 
 Guide and do need no mode: a planner sends `draw` to show something and `act` to do it.

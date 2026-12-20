@@ -74,6 +74,20 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
             arbiter.stop("closed")
         }
         timeline.add("service", if (sessionOpen) "connected" else "connected, session closed")
+        // First run: the user is in the system's accessibility settings right now, having just
+        // switched the service on. Bring the setup cards back so the next step is in front of them.
+        if (!settings.onboarded) {
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try {
+                    service.packageManager.getLaunchIntentForPackage(service.packageName)?.let {
+                        arbiter.markSelf(1500)
+                        service.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } catch (e: Exception) {
+                    timeline.add("ui", "could not bring the setup cards back: ${e.javaClass.simpleName}")
+                }
+            }, 700)
+        }
     }
 
     fun shutdown() {

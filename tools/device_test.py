@@ -851,10 +851,13 @@ async def check_type(run: Run, ch: Check) -> None:
         ch.status, ch.detail = UNVERIFIED, "this Settings app shows no search bar in its state"
         return
     results = await hub.act({"tap": bar["id"]})
-    has_field = await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 8)
+    # The search screen is a separate app that starts cold here; a hosted emulator can take a while.
+    has_field = await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 25)
     await hub.settle()
     if not Hub.ok(results) or not has_field:
-        decide(ch, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared (screen: {hub.pkg()})")
+        seen = [f"{n.get('r')}:{label(n)[:20]}:{n.get('f', '')}" for n in hub.nodes()][:12]
+        await run.shot("search-no-field")
+        decide(ch, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared in 25 s (screen: {run.where()}; nodes: {seen})")
         return
     field = hub.find(lambda n: "e" in n.get("f", ""))
     results = await hub.act({"type": {"id": field["id"], "text": "battery", "submit": True}})  # type: ignore[index]
@@ -1061,9 +1064,16 @@ async def check_bar(run: Run, tile: Check, typing: Check, below: Check, hidden: 
     shield = await wait_pill(run, lambda q: "shield" in q["words"], lm, 8)
     if shield is None:
         now = last_pill(run, lm)
+        # What the system says about the keyboard, so that a failure here can be told apart
+        # from an emulator without an on-screen keyboard.
+        ime = adb.shell("dumpsys input_method", timeout=30)[1]
+        facts = [ln.strip()[:90] for ln in ime.splitlines() if any(k in ln for k in ("mInputShown", "mCurFocusedWindow=", "mServedView=", "mImeWindowVis"))][:5]
+        focus = [ln.strip()[:110] for ln in adb.shell("dumpsys window windows", timeout=30)[1].splitlines() if "mCurrentFocus" in ln or "imeInputTarget" in ln or "imeLayeringTarget" in ln][:3]
+        if SHOT_DIR:
+            await asyncio.to_thread(adb.screenshot, SHOT_DIR / "debug-bar-typing.png")
         typing.status, typing.detail = UNVERIFIED, (
-            "after a tap on the bar's field the on-screen keyboard did not come up for it on this device "
-            f"(bar: {' '.join(now['words']) if now else 'no report'})"
+            "after a tap on the bar's field the bar did not report the keyboard "
+            f"(bar: {' '.join(now['words']) if now else 'no report'}; system: {facts}; {focus})"
         )
         await bar(run, expanded=False)
         return
@@ -1272,7 +1282,7 @@ async def check_draw(run: Run, ch: Check) -> None:
         + (f" (draw_gone already sent for {[m.get('did') for m in gone_early]})" if gone_early and not follows else "")
         + f"; a tap on the note's X gave {'`draw_closed` by ' + str(closed.get('by')) if closed else 'NO `draw_closed`'}"
         + (" and did not pause the agent" if not paused else " and PAUSED the agent")
-        + f"; after going home, `draw_gone` came for {gone_all or 'nothing'}"
+        + f"; after going home ({hub.pkg()}), `draw_gone` came for {gone_all or 'nothing'}"
         + (f" (why: {gone.get('why')})" if gone else ""),
     )
 
@@ -1336,10 +1346,16 @@ async def check_stops(run: Run, ch: Check) -> None:
     await hub.ensure_running()
     await bar(run, expanded=False)
     lm = logcat.mark()
-    await adb.ashell(f"cmd statusbar click-tile {TILE}")
-    opened = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 5)
-    if opened is None:
-        results["tile"] = "not tried: the tile could not be clicked from adb on this device"
+    since = hub.mark()
+    code, out = await adb.ashell(f"cmd statusbar click-tile {TILE}")
+    opened = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 4)
+    first = await hub.wait(lambda m: m.get("type") == "stopped", since, 0.5)
+    if first is not None:
+        # The bar was still open, so this tap was already the Stop.
+        results["tile"] = await stopped_and_open(since) + " (the bar was open, so the first tap stopped)"
+        await start_again()
+    elif opened is None:
+        results["tile"] = f"not tried: a tile click from adb did nothing on this device ({out.strip()[:60]})"
     else:
         await asyncio.sleep(0.5)
         since = hub.mark()
@@ -1453,10 +1469,14 @@ async def ui_tour(run: Run, mode: str) -> None:
         await asyncio.sleep(2.5)
         await hub.settle()
 
-    row = hub.find(text_starts("Display"))
+    def a_row() -> dict | None:
+        rows = [nd for nd in hub.nodes() if "c" in nd.get("f", "") and "e" not in nd.get("f", "") and 350 < nd["b"][1] < 750 and label(nd)]
+        return rows[len(rows) // 2] if rows else None
+
+    row = a_row()
     if row is not None:
         await acting("finger-long-press", {"long_press": row["id"]}, wait=0.5)
-        row = hub.find(text_starts("Display")) or row
+        row = a_row() or row
         await acting("finger-tap", {"tap": row["id"]})
         await acting("finger-back", {"key": "back"})
     await acting("finger-swipe", {"swipe": {"x1": 500, "y1": 700, "x2": 500, "y2": 400, "ms": 400}}, wait=0.4)
@@ -1495,6 +1515,7 @@ async def ui_tour(run: Run, mode: str) -> None:
     # Paused and stopped.
     await adb.ashell(f"input tap {run.w // 2} {int(run.h * 0.93)}")
     await shot("bar-paused", 0.8)
+    await adb.ashell("input keyevent 4")   # leave whatever that touch opened
     await quiet_resume(run)
     p = await wait_pill(run, lambda q: "Running" in q["words"] and "stop" in q["boxes"], 0, 4)
     if p is not None:
@@ -1507,6 +1528,8 @@ async def ui_tour(run: Run, mode: str) -> None:
     # The notification and the tile.
     await adb.ashell("cmd statusbar expand-notifications")
     await shot("notification", 1.5)
+    await adb.ashell(f"cmd statusbar add-tile {TILE}")
+    await asyncio.sleep(1.0)
     await adb.ashell("cmd statusbar expand-settings")
     await shot("quick-settings", 1.5)
     await adb.ashell("cmd statusbar collapse")

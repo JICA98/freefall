@@ -59,6 +59,9 @@ object Drawings {
     const val NOTE_PAD = 12f
     const val POINTER_RADIUS = 22f
 
+    /** A circle keeps this far from the screen's edges, in dp. */
+    const val EDGE_MARGIN = 4f
+
     /**
      * @param bounds the element's box in 0–1000 units for an id of the latest state, or null
      *   when that state has no such element
@@ -75,7 +78,13 @@ object Drawings {
             DrawKind.CIRCLE -> {
                 val b = box ?: item.at?.let { p -> px(p).let { floatArrayOf(it[0] - 3 * pad, it[1] - 3 * pad, it[0] + 3 * pad, it[1] + 3 * pad) } }
                     ?: return null
-                placed(item, b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, w, h, density)
+                // A row as wide as the screen would get an outline that runs off both sides.
+                val m = EDGE_MARGIN * density
+                placed(
+                    item,
+                    max(b[0] - pad, m), max(b[1] - pad, m), min(b[2] + pad, w - m), min(b[3] + pad, h - m),
+                    w, h, density,
+                )
             }
             DrawKind.POINTER -> {
                 val c = box?.let { floatArrayOf((it[0] + it[2]) / 2f, (it[1] + it[3]) / 2f) } ?: item.at?.let { px(it) } ?: return null

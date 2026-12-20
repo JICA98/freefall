@@ -21,6 +21,16 @@ class DrawingsTest {
     private fun place(item: DrawItem) = Drawings.place(item, { nodes[it] }, w, h, d)
 
     @Test
+    fun circleAroundARowAsWideAsTheScreenStaysOnTheScreen() {
+        val p = place(DrawItem("d1", DrawKind.CIRCLE, target = "e2"))!!
+        val m = Drawings.EDGE_MARGIN * d
+        assertEquals(m, p.left, 0.01f)
+        assertEquals(m, p.top, 0.01f)
+        assertEquals(w - m, p.right, 0.01f)
+        assertEquals(40 * 2.4f + Drawings.CIRCLE_PAD * d, p.bottom, 0.01f)
+    }
+
+    @Test
     fun circleIsDrawnALittleLargerThanItsElement() {
         val p = place(DrawItem("d1", DrawKind.CIRCLE, target = "e9", text = "Tap here"))!!
         val pad = Drawings.CIRCLE_PAD * d
@@ -59,7 +69,7 @@ class DrawingsTest {
     fun theCloseButtonStaysOnTheScreen() {
         val p = place(DrawItem("d1", DrawKind.CIRCLE, target = "e2"))!!
         val half = Drawings.CLOSE_SIZE * d / 2f
-        assertTrue(p.left < 0f) // the circle itself may stick out
+        assertTrue(p.left < half) // the circle's corner is nearer the edge than the button can go
         assertEquals(half, p.closeX, 0.01f)
         assertEquals(half, p.closeY, 0.01f)
     }

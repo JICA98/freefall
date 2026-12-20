@@ -21,7 +21,7 @@ class Palette(context: Context, accentName: String, opacityPercent: Int) {
     /** Text or icons on top of [accent]. */
     val onAccent: Int = if (luminance(accent) > 0.45) 0xFF101114.toInt() else 0xFFFFFFFF.toInt()
 
-    private val surfaceOpaque: Int = systemSurface(context) ?: if (dark) 0xFF1F2025.toInt() else 0xFFF6F7FB.toInt()
+    private val surfaceOpaque: Int = systemSurface(context) ?: if (dark) 0xFF2A2B31.toInt() else 0xFFF6F7FB.toInt()
 
     /** The bar's background, with the opacity the user chose. */
     val surface: Int = withAlpha(surfaceOpaque, opacityPercent * 255 / 100)
@@ -73,7 +73,8 @@ class Palette(context: Context, accentName: String, opacityPercent: Int) {
         private fun systemSurface(context: Context): Int? {
             if (Build.VERSION.SDK_INT < 31) return null
             return try {
-                context.getColor(if (night(context)) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_50)
+                // Material's "surface container": a step lighter than a dark app's own background.
+                context.getColor(if (night(context)) android.R.color.system_neutral1_800 else android.R.color.system_neutral1_50)
             } catch (e: Exception) {
                 null
             }
