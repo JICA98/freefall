@@ -14,7 +14,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   type e3 "hello" [submit]       type "hello" [submit]      (no id = focused field)
   scroll [e20] down              swipe 500 800 500 200 [250]
   key back|home|recents|notifications|quick_settings|enter
-  open com.android.settings      url https://example.com
+  open com.android.settings      open Gmail (the app's name)    url https://example.com
   wait 500 | wait stable         done "text" | escalate "text"
   state | show | frame [672] | highlight e9 [800] | say "text"
   confirm a18 0 yes|no | resume | stop | bench [native|webview] [n]
@@ -103,9 +103,9 @@ def parse_action(tokens: list[str]) -> dict:
             raise CommandError("key takes one of " + ", ".join(KEYS))
         return {"key": args[0]}
     if cmd in ("open", "open_app"):
-        if len(args) != 1:
-            raise CommandError("open takes a package name")
-        return {"open_app": args[0]}
+        if not args or not " ".join(args).strip():
+            raise CommandError("open takes a package name or an app name")
+        return {"open_app": " ".join(args)}
     if cmd in ("url", "open_url"):
         if len(args) != 1 or not args[0].lower().startswith(("http://", "https://")):
             raise CommandError("url takes an http(s) address")
@@ -289,6 +289,9 @@ def describe(msg: dict, screen: Screen) -> str:
         settle = msg.get("t_next_stable_ns")
         extra = f", settled +{(settle - msg['t_exec_end_ns']) / 1e6:.0f} ms" if settle else ""
         hint = "  (the user touched the phone: send 'resume' 2 s after the last touch)" if msg.get("err") == "paused" else ""
+        if "candidates" in msg:  # an open_app by name that matched no app, or several
+            names = ", ".join(f"{a.get('name')} ({a.get('pkg')})" for a in msg["candidates"]) or "none"
+            hint += f"  (apps with a name like that: {names})"
         return f"result {msg.get('aid')}[{msg.get('i')}] {'ok' if msg.get('ok') else msg.get('err')} in {took:.1f} ms{extra}{hint}"
     if t == "frame":
         if "err" in msg:

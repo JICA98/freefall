@@ -25,7 +25,12 @@ sealed class Action {
     data class Scroll(val id: String?, val dir: Dir) : Action()
     data class Swipe(val x1: Int, val y1: Int, val x2: Int, val y2: Int, val ms: Int) : Action()
     data class Key(val key: KeyName) : Action()
-    data class OpenApp(val pkg: String) : Action()
+    /**
+     * `open_app` takes a package name or an app's name as the launcher shows it. The parser
+     * fills [pkg] for the first form and [label] (with an empty [pkg]) for the second; the
+     * dispatcher then looks the name up and fills [pkg] and [activity].
+     */
+    data class OpenApp(val pkg: String, val label: String? = null, val activity: String? = null) : Action()
     data class OpenUrl(val url: String) : Action()
     data class WaitMs(val ms: Int) : Action()
     object WaitStable : Action()

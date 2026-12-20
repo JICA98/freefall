@@ -63,6 +63,7 @@ type e3 "hello"    type "wifi" submit   (no id = the focused field)
 scroll down        scroll e20 up        swipe 500 800 500 200 250
 key back           (back, home, recents, notifications, quick_settings, enter)
 open com.android.settings               url https://example.com
+open Gmail         (an app by the name on its launcher icon)
 wait 500           wait stable          done "Dark theme is off"
 tap e14 ; wait stable ; key back        (one batch, up to 8 actions)
 state    show    frame    highlight e9    say "Turning off dark theme"

@@ -788,6 +788,38 @@ async def check_type(run: Run, ch: Check) -> None:
     await hub.settle()
 
 
+async def check_open_by_name(run: Run, ch: Check) -> None:
+    """open_app with the app's name instead of its package (docs/04)."""
+    hub = run.hub
+    await hub.ensure_running()
+
+    async def open_named(name: str) -> tuple[list[dict], bool]:
+        await hub.act({"key": "home"})
+        await hub.settle()
+        results = await hub.act({"open_app": name})
+        shown = Hub.ok(results) and await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG, 8)
+        await hub.settle()
+        return results, shown
+
+    exact, shown_exact = await open_named("Settings")
+    if Hub.err(exact) == "bad_action":
+        names = [a.get("name") for a in exact[-1].get("candidates", [])]
+        ch.status, ch.detail = UNVERIFIED, f"no single app is called “Settings” on this device (candidates: {names})"
+        return
+    loose, shown_loose = await open_named("sETTINGS")
+    await hub.act({"key": "home"})
+    await hub.settle()
+    unknown = await hub.act({"open_app": "No Such App 4711"})
+    refused = Hub.err(unknown) == "bad_action" and isinstance(unknown[-1].get("candidates"), list)
+    decide(
+        ch, shown_exact and shown_loose and refused and hub.pkg() != SETTINGS_PKG,
+        f"open_app “Settings” answered {Hub.err(exact)} and Settings {'opened' if shown_exact else 'did NOT open'}; "
+        f"“sETTINGS” answered {Hub.err(loose)} and Settings {'opened' if shown_loose else 'did NOT open'}; "
+        f"an unknown name answered {Hub.err(unknown)}"
+        + (f" with {len(unknown[-1]['candidates'])} candidate(s)" if refused else " WITHOUT a candidates list"),
+    )
+
+
 async def check_pause(run: Run, ch: Check) -> None:
     hub, adb = run.hub, run.adb
     await hub.act({"key": "home"})
@@ -1322,6 +1354,7 @@ async def main_async(args: argparse.Namespace) -> int:
     tapped = run.add("tap", "`tap` on “Display” (by id) opens it", True)
     ids = run.add("ids", "Ids for unchanged rows stay the same after `key back`", True)
     typed = run.add("type", "`type` into Settings search with `submit:true` shows results", True)
+    by_name = run.add("open-name", "(extra) `open_app` with an app's name opens it; an unknown name is refused", False)
     pause = run.add("pause", "User touch during a `wait{ms:3000}` batch → `paused`, rest dropped, pill Paused; `resume` refused within 2 s, accepted after", True)
     confirm = run.add("confirm", "Tap on “Send” → confirm sheet with countdown; cancel works; controller `confirm ok` proceeds", True)
     b1 = run.add("b1", "Benchmark B1 runs 30 trials and exports CSV", True)
@@ -1342,6 +1375,7 @@ async def main_async(args: argparse.Namespace) -> int:
             else:
                 await run.group("Settings state tap ids", [pushed, tapped, ids], lambda: check_settings(run, pushed, tapped, ids), 120)
                 await run.group("Type into search", [typed], lambda: check_type(run, typed), 90)
+                await run.group("Open app by name", [by_name], lambda: check_open_by_name(run, by_name), 90)
                 await run.group("User touch pauses", [pause], lambda: check_pause(run, pause), 60)
                 await run.group("Confirm sheet", [confirm], lambda: check_confirm(run, confirm), 120)
                 await run.group("Screen frame", [frame], lambda: check_frame(run, frame), 90)

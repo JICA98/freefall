@@ -100,6 +100,9 @@ class SafetyGateT1Test {
         assertEquals(Verdict.Block("denylist"), g.check(tap, button("Display"), "com.bank"))
         assertEquals(Verdict.Block("denylist"), g.check(Action.Swipe(1, 1, 2, 2, 100), null, "com.bank"))
         assertEquals(Verdict.Block("denylist"), g.check(Action.OpenApp("com.bank"), null, "com.x"))
+        // An app opened by name is checked by the package the name was looked up to.
+        assertEquals(Verdict.Block("denylist"), g.check(Action.OpenApp("com.bank", "My Bank", ".Main"), null, "com.x"))
+        assertEquals(Verdict.Allow, g.check(Action.OpenApp("com.mail", "Mail", ".Main"), null, "com.x"))
         assertEquals(Verdict.Allow, g.check(Action.Key(KeyName.HOME), null, "com.bank"))
         assertEquals(Verdict.Allow, g.check(tap, button("Display"), "com.x"))
     }

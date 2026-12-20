@@ -43,9 +43,11 @@
     },
     "key": { "enum": ["back", "home", "recents", "notifications", "quick_settings", "enter"] },
     "open_app": {
+      "description": "A package name (com.android.settings), or the app's name as the launcher shows it (Settings, at most 80 characters). A name must match exactly one app, with or without regard to case.",
       "type": "string",
+      "minLength": 1,
       "maxLength": 255,
-      "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+      "pattern": "\\S"
     },
     "open_url": { "type": "string", "maxLength": 2048, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://\\S+$" },
     "wait": {

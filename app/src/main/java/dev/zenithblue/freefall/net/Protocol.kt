@@ -113,6 +113,8 @@ object Protocol {
         tExecEndNs: Long,
         tNextStableNs: Long?,
         stateSeq: Long,
+        /** Name and package of the apps an `open_app` by name could mean; only sent with that error. */
+        candidates: List<Pair<String, String>>? = null,
     ): String = msg("action_result") {
         put("aid", aid)
         put("i", i)
@@ -123,6 +125,11 @@ object Protocol {
         put("t_exec_end_ns", tExecEndNs)
         put("t_next_stable_ns", tNextStableNs)
         put("state_seq", stateSeq)
+        if (candidates != null) {
+            putJsonArray("candidates") {
+                for ((name, pkg) in candidates) add(buildJsonObject { put("name", name); put("pkg", pkg) })
+            }
+        }
     }
 
     fun paused(by: String, tNs: Long): String = msg("paused") {

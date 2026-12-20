@@ -43,7 +43,13 @@ class ActionDispatcher(private val h: Harness) {
 
     class Batch(val aid: String, val seq: Long?, val actions: List<Action>, val tRecvNs: Long)
 
-    private class Outcome(val err: String?, val pointerX: Float = -1f, val pointerY: Float = -1f)
+    private class Outcome(
+        val err: String?,
+        val pointerX: Float = -1f,
+        val pointerY: Float = -1f,
+        /** Only for an `open_app` by name that matched no app or several. */
+        val candidates: List<AppEntry>? = null,
+    )
 
     private val thread = HandlerThread("ff-act").apply { start() }
     private val scope = CoroutineScope(SupervisorJob() + Handler(thread.looper).asCoroutineDispatcher())
@@ -114,7 +120,7 @@ class ActionDispatcher(private val h: Harness) {
                 val gate = prepare(batch, i, action)
                 verdict = gate.verdict
                 if (gate.err != null) {
-                    outcome = Outcome(gate.err)
+                    outcome = Outcome(gate.err, candidates = gate.candidates)
                 } else {
                     tStart = now()
                     usedGesture = false
@@ -122,7 +128,7 @@ class ActionDispatcher(private val h: Harness) {
                         h.arbiter.actionStarted(tStart, false)
                         started = true
                     }
-                    outcome = execute(action, gate.target)
+                    outcome = execute(gate.action ?: action, gate.target)
                     tEnd = now()
                     if (started) {
                         h.arbiter.actionEnded(tEnd, usedGesture, holdMsFor(action))
@@ -157,7 +163,10 @@ class ActionDispatcher(private val h: Harness) {
         verdict: String,
     ) {
         h.router.broadcast(
-            Protocol.actionResult(batch.aid, i, o.err, batch.tRecvNs, tStart, tEnd, settled, h.hub.latestSeq)
+            Protocol.actionResult(
+                batch.aid, i, o.err, batch.tRecvNs, tStart, tEnd, settled, h.hub.latestSeq,
+                o.candidates?.map { it.label to it.pkg },
+            )
         )
         ReactBench.onActionDone(batch.aid, tEnd, o.err == null)
         val ms = (tEnd - batch.tRecvNs) / 1_000_000
@@ -173,12 +182,68 @@ class ActionDispatcher(private val h: Harness) {
     // ---- before executing --------------------------------------------------------------
 
     /** [verdict] is the safety decision for the timeline: ALLOW, CONFIRM:<word> or BLOCK:<reason>. */
-    private class Gate(val err: String?, val target: RawNode?, val verdict: String = "")
+    private class Gate(
+        val err: String?,
+        val target: RawNode?,
+        val verdict: String = "",
+        /** The action to run when it differs from what was sent: an `open_app` with its app looked up. */
+        val action: Action? = null,
+        val candidates: List<AppEntry>? = null,
+    )
+
+    private sealed class AppLookup {
+        class Ok(val action: Action.OpenApp) : AppLookup()
+        class Unclear(val candidates: List<AppEntry>) : AppLookup()
+        object Missing : AppLookup()
+    }
+
+    /** Every launcher entry on the phone, with the label the user sees. */
+    private fun launchableApps(): List<AppEntry> = try {
+        val pm = h.service.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        pm.queryIntentActivities(launcher, 0).map {
+            AppEntry(it.loadLabel(pm).toString().trim(), it.activityInfo.packageName, it.activityInfo.name)
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    /** Turns the app of an `open_app` into a package, so the safety gate sees what will open. */
+    private fun lookUpApp(a: Action.OpenApp): AppLookup {
+        if (a.label == null) {
+            if (h.service.packageManager.getLaunchIntentForPackage(a.pkg) != null) return AppLookup.Ok(a)
+            // It looks like a package name but no app is installed under it. An app can be
+            // called "Booking.com", so try it as a name before giving up.
+            val m = AppResolver.resolve(a.pkg, launchableApps())
+            return if (m is AppMatch.One) AppLookup.Ok(Action.OpenApp(m.app.pkg, a.pkg, m.app.activity)) else AppLookup.Missing
+        }
+        return when (val m = AppResolver.resolve(a.label, launchableApps())) {
+            is AppMatch.One -> AppLookup.Ok(Action.OpenApp(m.app.pkg, a.label, m.app.activity))
+            is AppMatch.Many -> AppLookup.Unclear(m.candidates)
+            is AppMatch.None -> AppLookup.Unclear(m.similar)
+        }
+    }
 
     /** Agent state, target lookup and the safety gate. */
     private suspend fun prepare(batch: Batch, i: Int, action: Action): Gate {
         stateError()?.let { return Gate(it, null) }
         val latest = h.hub.latest
+        @Suppress("NAME_SHADOWING")
+        val action: Action = if (action is Action.OpenApp) {
+            when (val found = lookUpApp(action)) {
+                is AppLookup.Ok -> {
+                    if (found.action.label != null) {
+                        h.timeline.add("act", "${batch.aid}[$i] open_app “${found.action.label.take(40)}” is ${found.action.pkg}")
+                    }
+                    found.action
+                }
+                is AppLookup.Unclear -> return Gate("bad_action", null, candidates = found.candidates)
+                AppLookup.Missing -> return Gate("not_found", null)
+            }
+        } else {
+            action
+        }
         val target: RawNode? = when (action) {
             is Action.Tap -> targetOf(action.target, batch.seq, latest) ?: return staleOrNone(action.target)
             is Action.LongPress -> targetOf(action.target, batch.seq, latest) ?: return staleOrNone(action.target)
@@ -192,7 +257,7 @@ class ActionDispatcher(private val h: Harness) {
         }
         val verdict = h.safety.check(action, target, latest?.state?.pkg.orEmpty())
         return when (verdict) {
-            Verdict.Allow -> Gate(null, target, if (action.touchesDevice) "ALLOW" else "")
+            Verdict.Allow -> Gate(null, target, if (action.touchesDevice) "ALLOW" else "", action)
             is Verdict.Block -> Gate("blocked:${verdict.reason}", target, "BLOCK:${verdict.reason}")
             is Verdict.Confirm -> {
                 val decision = "CONFIRM:${verdict.reason}"
@@ -206,7 +271,7 @@ class ActionDispatcher(private val h: Harness) {
                 val result = h.confirm.request(batch.aid, i, verdict.reason, verdict.text)
                 h.timeline.add("safety", "${batch.aid}[$i] confirm ${verdict.reason}: ${result.name.lowercase()}")
                 when (result) {
-                    ConfirmCoordinator.Outcome.PROCEED -> Gate(stateError(), target, decision)
+                    ConfirmCoordinator.Outcome.PROCEED -> Gate(stateError(), target, decision, action)
                     ConfirmCoordinator.Outcome.CANCELLED_BY_USER -> Gate("cancelled_by_user", target, decision)
                     ConfirmCoordinator.Outcome.DENIED_BY_CONTROLLER -> Gate("blocked:denied", target, decision)
                     ConfirmCoordinator.Outcome.TIMEOUT -> Gate("timeout", target, decision)
@@ -242,7 +307,7 @@ class ActionDispatcher(private val h: Harness) {
             if (ok) Outcome(null, px(action.x2, size.width), px(action.y2, size.height)) else Outcome("gesture_cancelled")
         }
         is Action.Key -> key(action.key, target)
-        is Action.OpenApp -> openApp(action.pkg)
+        is Action.OpenApp -> openApp(action)
         is Action.OpenUrl -> openUrl(action.url)
         is Action.WaitMs -> {
             delay(action.ms.toLong())
@@ -373,8 +438,15 @@ class ActionDispatcher(private val h: Harness) {
         return if (imeEnter(node)) Outcome(null) else Outcome("not_actionable")
     }
 
-    private fun openApp(pkg: String): Outcome {
-        val intent = h.service.packageManager.getLaunchIntentForPackage(pkg) ?: return Outcome("not_found")
+    private fun openApp(app: Action.OpenApp): Outcome {
+        // By name: the launcher entry that carries the name. By package: the app's default entry.
+        val intent = if (app.activity != null) {
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(app.pkg, app.activity)
+                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } else {
+            h.service.packageManager.getLaunchIntentForPackage(app.pkg) ?: return Outcome("not_found")
+        }
         return try {
             h.service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(null)

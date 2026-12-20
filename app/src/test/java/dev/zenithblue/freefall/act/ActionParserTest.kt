@@ -21,6 +21,18 @@ class ActionParserTest {
     }
 
     @Test
+    fun openAppTakesAPackageNameOrAnAppName() {
+        assertEquals(Action.OpenApp("com.android.settings"), parse("""{"open_app":"com.android.settings"}"""))
+        // What the executor model writes: the name on the launcher, looked up when it runs.
+        assertEquals(Action.OpenApp("", "Gmail"), parse("""{"open_app":"Gmail"}"""))
+        assertEquals(Action.OpenApp("", "Google Maps"), parse("""{"open_app":" Google Maps "}"""))
+        assertEquals(Action.OpenApp("", "Calculadora"), parse("""{"open_app":"Calculadora"}"""))
+        // A name that looks like a package stays a package; the dispatcher tries it as a name
+        // when no such package is installed.
+        assertEquals(Action.OpenApp("Booking.com"), parse("""{"open_app":"Booking.com"}"""))
+    }
+
+    @Test
     fun everyFormInTheProtocolParses() {
         assertEquals(Action.Tap(Target.Id("e14")), parse("""{"tap":"e14"}"""))
         assertEquals(Action.Tap(Target.Point(500, 620)), parse("""{"tap":{"x":500,"y":620}}"""))
@@ -74,7 +86,12 @@ class ActionParserTest {
         assertBad("""{"swipe":{"x1":0,"y1":0,"x2":10}}""")
         assertBad("""{"swipe":{"x1":0,"y1":0,"x2":10,"y2":10,"ms":0}}""")
         assertBad("""{"key":"power"}""")
-        assertBad("""{"open_app":"not a package"}""")
+        assertBad("""{"open_app":""}""")
+        assertBad("""{"open_app":"   "}""")
+        assertBad("""{"open_app":"Line\nbreak"}""")
+        assertBad("""{"open_app":"${"x".repeat(81)}"}""")
+        assertBad("""{"open_app":42}""")
+        assertBad("""{"open_app":{"name":"Gmail"}}""")
         assertBad("""{"open_url":"file:///sdcard/x"}""")
         assertBad("""{"open_url":"javascript:alert(1)"}""")
         assertBad("""{"open_url":"intent://x#Intent;end"}""")

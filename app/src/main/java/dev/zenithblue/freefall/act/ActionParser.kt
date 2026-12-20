@@ -17,6 +17,7 @@ object ActionParser {
     const val MAX_WAIT_MS = 5000
     const val MAX_SWIPE_MS = 5000
     const val MAX_TEXT = 4000
+    const val MAX_APP_NAME = 80
 
     private val idRe = Regex("e[1-9][0-9]{0,8}")
     private val pkgRe = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
@@ -71,9 +72,17 @@ object ActionParser {
                 Action.Key(KeyName.values().firstOrNull { it.wire == name } ?: bad("unknown key"))
             }
             "open_app" -> {
-                val pkg = str(value, "open_app")
-                if (pkg.length > 255 || !pkgRe.matches(pkg)) bad("open_app must be a package name")
-                Action.OpenApp(pkg)
+                val app = str(value, "open_app")
+                if (app.length > 255) bad("open_app is too long")
+                if (pkgRe.matches(app)) {
+                    Action.OpenApp(app)
+                } else {
+                    // Not a package name: an app name such as "Gmail", looked up when it runs.
+                    val name = app.trim()
+                    if (name.isEmpty() || name.length > MAX_APP_NAME) bad("open_app must be a package name or an app name")
+                    if (name.any { it.isISOControl() }) bad("open_app has a control character")
+                    Action.OpenApp("", name)
+                }
             }
             "open_url" -> {
                 val url = str(value, "open_url")
