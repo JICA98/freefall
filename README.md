@@ -79,7 +79,7 @@ Then close and start Freefall once (or change the Executor setting) so it picks 
 
 Every step is a line in the timeline and a row in `logs/bench.csv` (Developer → Export logs): prompt tokens, tokens taken from the cache, prefill ms, generate ms and the total from "state ready" to "action dispatched". `python tools/exec_stats.py bench.csv` prints the median and p90 of those rows.
 
-**Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`), and the whole path was run on the CI emulator with the same stand-in. The real model has not been run by this code, and nothing has been measured on a phone: the timing targets of docs/09 §5 are open.
+**Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`), and the whole path ran on the CI emulator with the same stand-in (run 50681971860: the executor's process loaded it, took the screen, reused 1241 of 1242 prompt tokens on the second step and logged both steps; the stand-in cannot write an action, so both steps ended in `escalate`). The real model has not been run by this code, and nothing has been measured on a phone: the timing targets of docs/09 §5 are open.
 
 ## Reference controller
 

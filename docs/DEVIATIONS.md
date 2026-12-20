@@ -180,17 +180,28 @@ Two checks failed in that run, both because the test script looked at the screen
 - "The finger is drawn for … type": the script searched for a search bar before Settings was up, found the launcher's, and never got to type. The app drew the finger for tap, long press, swipe, scroll, back, home and open app in that check, and for `type` in two earlier checks of the same run.
 - "`open_app` with an app's name": the script read the package 230 ms before the launcher's state arrived after `key home`. Both names opened Settings and the unknown name was refused, as before.
 
-The script was changed after the run: in both places it now waits for the screen, and after any action it waits for a state newer than the action's answer before it reads the screen (an action is answered before its screen is reported). That change has not run on this branch.
+The script was changed after the run: in both places it now waits for the screen, and after any action it waits for a state newer than the action's answer before it reads the screen (an action is answered before its screen is reported). That change ran with the executor's branch, in the run described next, and both checks passed there.
 
 The pictures in `docs/ui/` are from the same run.
 
 **Not checked for docs/08:** anything on a phone or on Android 16; the restricted-settings steps with a sideloaded APK (the emulator installs through adb, where the switch is not greyed out); voice (nothing is recorded, item 60); the review sheet for anything but a button called "Send"; the auto-resume countdown, the Deliberate and Fast speeds, accent colours and the other settings beyond being stored (unit tests only); TalkBack.
 
+**The on-device executor on the emulator** (GitHub Actions run 50681971860, commit `a887c6d`, 2026-12-20, same emulator, 5 benchmark trials, label `device-test-quick`). Every check of the script passed, the docs/08 ones included. For the executor the script pushed a 1 MB stand-in model (`stories260K.gguf`, a model that writes children's stories) and a one-line stand-in system text into the app's storage, chose on-device and sent two subgoals:
+
+- The `:executor` process started, loaded the model through JNI (x86_64 build, 2 threads, not pinned) and reported `ready`.
+- Step 1: 1242 prompt tokens, none from the cache. Step 2 on the same screen: 1242 prompt tokens, 1241 from the cache.
+- The stand-in cannot write an action. Its output was not JSON both times, and the executor did what it does then: it sent `escalate` with "model output: not JSON", which the app answered ok. No tap, type or scroll chosen by a model has run anywhere.
+- `logs/bench.csv` had two executor rows, and `exec_step` reached the controller for both steps.
+
+That run shows the path works end to end: the native library loads on Android, the executor reaches the app over the local server with its token, state goes in, an action comes out, the cache is reused, the step is logged. It shows nothing about speed or accuracy. The step timings in that run's log belong to a 1 MB model on a shared x86_64 CI machine and are not written down here on purpose.
+
+**Not verified for the executor:** the real model `ff-exec-08b-q8_0.gguf` and its system text (neither is in the repository, and neither was available where this was built); the arm64 build on any device (it compiles and is in the APK; only x86_64 ran); the realme X2 Pro and Android 16; every target of 09 §5 (3 s a step, 6 s first step, tokens per second); thread pinning to the big cores (the emulator has none to tell apart); memory use and heat over a long task; download of the model in the app from a real URL (unit tested against a local server only).
+
 **Still not verified:**
 
 - Any real phone, and any Samsung device (One UI). Android 15 and 16 (the spec targets 14–16; only 14 ran).
 - Latency on a phone, and remote mode over a LAN: in the run the controller was on the same machine as the emulator.
-- `highlight` and the local server on a device (unit tested or reviewed only).
+- `highlight` on a device (unit tested only). The local server ran on the emulator with the executor as its only client; a second client and the user's own switch were not tried there.
 - Chrome as the WebView page (the bench WebView was used).
 - Whether a full-screen non-touchable accessibility overlay marks touches as obscured for apps on API 28–30 (it is exempt as a trusted overlay from API 31).
 - The task-timing comparison with the 2026-12-19 baseline (docs/05, "secondary, manual").
