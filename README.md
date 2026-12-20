@@ -1,0 +1,159 @@
+# Freefall
+
+Freefall is an open "Skydive for Android": a phone agent where a big planner model decides *what* to do and a small fast executor does the taps. This repo holds **Milestone 1, the on-device harness app**: the body of the agent, with no model inside.
+
+With no adb and no root the app can:
+
+1. watch the screen through an AccessibilityService and build a compact, id-tagged **ScreenState** shortly after the UI settles;
+2. execute **actions** by element id (or coordinates) sent by a controller;
+3. **pause the moment you touch the screen** (the user always wins);
+4. talk to a remote controller over **one WebSocket**, and optionally serve the same protocol on `ws://127.0.0.1:8765`;
+5. run a built-in **latency benchmark** and export per-stage timings as CSV.
+
+The full design is in [`docs/`](docs/README.md). Where the code differs from the spec, and what has not been tested on a device, is in [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md).
+
+> **Status:** the app builds, its unit tests pass, and all on-device acceptance checks passed on an **Android 14 emulator in CI** (see [Results of the emulator run](#results-of-the-emulator-run-2026-12-20)). It has **not been run on a real phone yet**.
+
+## Build
+
+Needs JDK 17 or newer and the Android SDK (platform 35, build-tools 35).
+
+```sh
+./gradlew assembleDebug testDebugUnitTest
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI (`.github/workflows/android.yml`) runs the same command on every pull request, uploads the debug APK as the `freefall-debug-apk` artifact, and tests `tools/controller.py`.
+
+## Set up on a phone or emulator (Android 9+; the spec targets Android 14–16)
+
+1. Install the debug APK and open **Freefall**.
+2. Tap **Open accessibility settings** and turn on **Freefall agent**. Android shows its standard warning for accessibility services: this one can read the screen and act on it, which is its purpose. A small pill "Running" appears at the top of the screen.
+3. On your computer start the reference controller (below).
+4. In the app enter the controller URL, for example `ws://192.168.1.10:8765` (your computer's LAN address), an optional token, and tap **Save and connect**. "Connection: connected" appears.
+
+The app opens no other network connection. The URL and token are stored in the app's private storage and nowhere in this repo.
+
+### What the pill means
+
+| Pill | Meaning |
+|---|---|
+| Running · 180 ms | The agent accepts actions. The number is the last action's time from receipt to done. |
+| Paused, tap to resume | You touched the screen (or an app changed it, see below). Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
+| Stopped, tap to open Freefall | Emergency stop: **press volume down twice within a second**. Only you can restart it, with "Set to Running" in the app. |
+
+After you touch the phone the agent is paused until someone resumes it. So a session with the controller usually starts with `resume`.
+
+"Treat clicks, scrolls and screen changes as my activity" is on by default, as the spec asks. If an app that scrolls or changes screens by itself keeps pausing the agent, switch it off: then only real touches and hardware keys pause it.
+
+## Reference controller
+
+Python 3.11+, one dependency:
+
+```sh
+python -m pip install websockets
+python tools/controller.py serve --port 8765 [--token SECRET]
+```
+
+It waits for the app, prints every state and diff, and reads commands:
+
+```
+tap e14            tap 500 620          long e14
+type e3 "hello"    type "wifi" submit   (no id = the focused field)
+scroll down        scroll e20 up        swipe 500 800 500 200 250
+key back           (back, home, recents, notifications, quick_settings, enter)
+open com.android.settings               url https://example.com
+open Gmail         (an app by the name on its launcher icon)
+wait 500           wait stable          done "Dark theme is off"
+tap e14 ; wait stable ; key back        (one batch, up to 8 actions)
+state    show    frame    highlight e9    say "Turning off dark theme"
+confirm a18 0 yes    resume    stop    bench native 30
+```
+
+Other modes:
+
+- `python tools/controller.py bench --n 30` runs the remote benchmark (B3) and prints median and p90.
+- `python tools/controller.py task --run dark-theme` is `serve` plus a log of every message with wall-clock time in `logs/dark-theme.jsonl`, for timing a real task against the 2026-12-19 baseline.
+- `python tools/controller.py connect --url ws://127.0.0.1:8765` talks to the app's **local server** instead (switch it on in the app, then `adb forward tcp:8765 tcp:8765`). If a token is set in the app, pass `--token`.
+
+Tests: `python -m unittest discover -s tools/tests -v`.
+
+## Benchmark
+
+Open **Run benchmark** in the app. B1–B4 are the four runs of [`docs/05-benchmark.md`](docs/05-benchmark.md), 30 trials each:
+
+| Button | Variant | Decider | Debounce |
+|---|---|---|---|
+| B1 | native button | in-app dummy executor | 100 ms |
+| B2 | native button | in-app dummy executor | 30 ms |
+| B3 | native button | `tools/controller.py bench` over the WebSocket | 100 ms |
+| B4 | WebView (`react.html`) | in-app dummy executor | 100 ms |
+
+Keep your hands off the screen during a run: a touch pauses the agent and the trial fails. Each trial appends one row to `logs/bench.csv`:
+
+`run_id,variant,mode,trial,debounce_ms,t_visible,t_event,t_ready,t_recv,t_exec_end,t_clicked,ok`
+
+The screen shows median and p90 of `event_lag`, `build`, `decide`, `act` and `total`, without the first (warm-up) trial and without failed trials. **Export CSV** shares the file.
+
+The bench screen also has a **Send** button that does nothing but log. Tap it through the controller (`tap eN`) to see the safety confirm sheet.
+
+## On-device test run
+
+`tools/device_test.py` drives one emulator or phone through adb and the app's own protocol. It runs the "On device / emulator" checks of [`docs/06-acceptance-tests.md`](docs/06-acceptance-tests.md) and the four benchmark runs, and writes `summary.md`, `bench-summary.md`, `bench.csv`, the protocol log, the app's log lines and screenshots to a folder. It needs a **debug** build (it reads the app's storage with `run-as` and follows the timeline that debug builds mirror to logcat under the tag `Freefall`).
+
+```bash
+python -m pip install websockets
+python tools/device_test.py --apk app/build/outputs/apk/debug/app-debug.apk --out device-test-out
+```
+
+It reports only what it saw: a check it could not carry out is "unverified", and the benchmark table holds only rows the app sent. Two things are done through adb because they need a person otherwise, and the summary says so: screen-capture consent (`appops set … PROJECT_MEDIA allow`), and, when the tap-through of the system settings does not complete, switching the accessibility service on.
+
+In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 15 billed runner minutes with 30 trials. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+
+### Results of the emulator run (2026-12-20)
+
+GitHub Actions run 50586983599 on commit `782ab84`: AOSP emulator image "Android SDK built for x86_64", Android 14 / API 34, 1080x2400, on a hosted 2-core Linux runner with software graphics, system animations off. All on-device checks of `docs/06` passed. Benchmark, 30 trials per run, first trial discarded, no failed trials, median / p90 in ms from the device's own clock:
+
+| Run | Variant | Mode | Debounce | Trials used | event_lag | build | decide | act | **total** |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 | native | local | 100 ms | 29 of 30 | 8 / 13 | 204 / 209 | 0 / 1 | 2 / 4 | **215 / 218** |
+| B2 | native | local | 30 ms | 29 of 30 | 11 / 15 | 49 / 50 | 0 / 1 | 2 / 4 | **63 / 68** |
+| B3 | native | remote | 100 ms | 29 of 30 | 11 / 15 | 201 / 210 | 2 / 2 | 2 / 3 | **214 / 218** |
+| B4 | webview | local | 100 ms | 29 of 30 | 163 / 168 | 211 / 214 | 1 / 1 | 3 / 6 | **375 / 385** |
+
+How to read it:
+
+- This is an emulator on a small shared CI machine, not a phone. It shows that the pipeline works end to end and where the time goes. It does not show what a Galaxy will do.
+- Against the targets of `docs/05`: local `total` median under 250 ms holds for B1 (215) and B2 (63). `build` under 150 ms holds for B2 (49) and not for B1 (204). `build` includes the debounce wait.
+- B1's `build` is about two debounce periods. The likely cause, inferred from the timings and not traced event by event: Android sends a follow-up content event about 100 ms after the first one, it lands just as the 100 ms debounce is about to fire, and the wait starts over. At 30 ms the state is built before that event arrives.
+- B3: the controller ran on the same machine and was reached through the emulator's host loopback, so its `decide` of 2 ms says nothing about a LAN.
+- B4: `event_lag` of 163 ms is how long the WebView took to report the page's change to accessibility.
+- The first state for Settings arrived 1.4 s after `open_app` on a cold start and 0.5 s on a warm start.
+
+## Safety
+
+- **Confirm:** a tap whose target, an ancestor, or a neighbour in the same row says send, pay, buy, purchase, order, checkout, delete, remove, uninstall, transfer, post, publish, share, call or subscribe (`res/raw/safety_rules.json`) shows a sheet with a 3 s countdown. You can allow or cancel; the controller can approve with `confirm`. With no approval the action is cancelled.
+- **Block:** typing into a password field, and any action inside a package on your denylist (edit it in the app).
+- **Screen capture** happens only after you allow it for the session, and only when the controller sends `get_frame`.
+- The **local server** is off by default and listens on 127.0.0.1 only. Set a token before you switch it on: without one, any app on the phone could connect to it.
+
+## Code map
+
+```
+app/src/main/java/dev/zenithblue/freefall/
+  a11y/     FreefallA11yService, NodeWalker, EventBuffer (debounce)
+  state/    ScreenStateBuilder, StableIdGen, StateDiff, StateHub, LoadingHeuristics
+  act/      ActionParser, ActionDispatcher, GestureHelper
+  arbiter/  TouchArbiter, AgentState
+  safety/   SafetyGateT1, ConfirmCoordinator
+  net/      Protocol, ControllerClient, LocalServer, MiniWsServer, MessageRouter
+  capture/  FrameCapture, ProjectionService
+  overlay/  OverlayController (pill, touch watcher, confirm sheet), OverlayView
+  bench/    ReactBench, DummyExecutor, BenchStats, LatencyLog
+  log/      Timeline
+  ui/       MainActivity, BenchActivity, Settings
+app/src/main/assets/action.schema.json   JSON Schema of the action grammar
+tools/controller.py                       reference controller
+```
+
+The state pipeline, the parser, the safety rules, the arbiter and the local WebSocket server are plain Kotlin without Android types, so they are covered by JVM unit tests in `app/src/test`.

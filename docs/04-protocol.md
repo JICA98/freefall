@@ -35,6 +35,8 @@ If the controller misses a `base`, it sends `get_state` and the app replies with
 ```
 `err` values: `stale_id`, `not_found`, `not_actionable`, `paused`, `stopped`, `blocked:<reason>`, `cancelled_by_user`, `gesture_cancelled`, `timeout`, `bad_action`.
 
+**`open_app` by name.** A value that is not a package name is taken as the app's name as the launcher shows it, in the phone's language (at most 80 characters). The app looks for a launcher entry with exactly that label, then for one that differs only in case. One match: it opens, after the safety gate has checked the package (denylist). No match, or more than one: `err` is `bad_action` and the result also carries `"candidates":[{"name":"Notes","pkg":"com.vendor.notes"},…]` (at most 8; for no match these are the apps whose name contains the value or is contained in it, possibly none). A part of a name never opens an app.
+
 **Other app events**
 ```json
 {"v":1,"type":"paused","by":"user","t_ns":0}
@@ -62,7 +64,7 @@ Action forms (exactly one key per object):
 | scroll | `{"scroll":{"id":"e20","dir":"down"}}` (`id` optional) |
 | swipe | `{"swipe":{"x1":500,"y1":800,"x2":500,"y2":200,"ms":250}}` |
 | key | `{"key":"back"}` back, home, recents, notifications, quick_settings, enter |
-| open app | `{"open_app":"com.android.settings"}` |
+| open app | `{"open_app":"com.android.settings"}` (package name) or `{"open_app":"Settings"}` (app name) |
 | open url | `{"open_url":"https://example.com"}` |
 | wait | `{"wait":{"ms":500}}` or `{"wait":{"until":"stable"}}` |
 | done | `{"done":"Dark theme is off"}` |
