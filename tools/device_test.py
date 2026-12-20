@@ -399,7 +399,14 @@ class Run:
         path = self.out / f"{self.shots:02d}-{name}.png"
         await asyncio.to_thread(self.adb.screenshot, path)
 
-    async def find_scrolling(self, pred: Callable[[dict], bool], direction: str = "down", scrolls: int = 5) -> dict | None:
+    def dump_screen(self, why: str) -> None:
+        """Prints the controller's copy of the screen, to explain a check that did not find something."""
+        lines = self.hub.screen.render().splitlines()
+        log(f"  screen ({why}):")
+        for line in lines[:70]:
+            log("    " + line)
+
+    async def find_scrolling(self, pred: Callable[[dict], bool], direction: str = "down", scrolls: int = 5, what: str = "") -> dict | None:
         hub = self.hub
         for attempt in range(scrolls + 1):
             node = hub.find(pred)
@@ -407,15 +414,21 @@ class Run:
                 return node
             if attempt == scrolls:
                 break
-            if not Hub.ok(await hub.act({"scroll": {"dir": direction}})):
+            results = await hub.act({"scroll": {"dir": direction}})
+            if not Hub.ok(results):
+                log(f"  scroll {direction} answered {Hub.err(results)}")
                 break
             await hub.settle()
-        return hub.find(pred)
+        node = hub.find(pred)
+        if node is None:
+            self.dump_screen(f"{what or 'target'} not found")
+        return node
 
     async def open_app(self, pkg: str, timeout: float = 8) -> bool:
         hub = self.hub
         results = await hub.act({"open_app": pkg})
         if not Hub.ok(results):
+            log(f"  open_app {pkg} answered {Hub.err(results)}")
             return False
         await hub.wait_screen(lambda h: h.pkg() == pkg, timeout)
         await hub.settle()
@@ -436,10 +449,12 @@ class Run:
             return False
         if hub.find(text_starts("B1 ")) is not None:
             return True
-        button = await self.find_scrolling(text_is("Run benchmark"))
+        button = await self.find_scrolling(text_is("Run benchmark"), what="Run benchmark")
         if button is None:
             return False
-        if not Hub.ok(await hub.act({"tap": button["id"]})):
+        results = await hub.act({"tap": button["id"]})
+        if not Hub.ok(results):
+            log(f"  tap on Run benchmark answered {Hub.err(results)}")
             return False
         await hub.wait_screen(lambda h: h.find(text_starts("B1 ")) is not None, 6)
         await hub.settle()
@@ -514,7 +529,8 @@ def ui_tap(adb: Adb, pred: Callable[[ET.Element], bool], what: str) -> bool:
             adb.shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
             log(f"  tapped {what}")
             return True
-    log(f"  did not find {what} on the screen")
+    texts = [n.get("text", "") for n in root.iter("node") if n.get("text")]
+    log(f"  did not find {what} on the screen; texts there: {texts[:25]}")
     return False
 
 
@@ -688,7 +704,7 @@ async def check_settings(run: Run, pushed: Check, tapped: Check, ids: Check) -> 
         f"(warm start) after open_app, {'without' if asked == 0 else 'WITH'} a get_state",
     )
 
-    display = await run.find_scrolling(text_starts("Display"))
+    display = await run.find_scrolling(text_starts("Display"), what="Display row")
     if display is None:
         decide(tapped, False, "no row starting with “Display” in the Settings state, even after scrolling")
         return
@@ -728,7 +744,7 @@ async def check_type(run: Run, ch: Check) -> None:
     def is_search(n: dict) -> bool:
         return "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search")
 
-    bar = await run.find_scrolling(is_search, direction="up", scrolls=4)
+    bar = await run.find_scrolling(is_search, direction="up", scrolls=4, what="search bar")
     if bar is None:
         ch.status, ch.detail = UNVERIFIED, "this Settings app shows no search bar in its state"
         return
@@ -887,7 +903,7 @@ async def check_frame(run: Run, ch: Check) -> None:
     if not await run.goto_main():
         decide(ch, False, "could not open the app's main screen")
         return
-    button = await run.find_scrolling(text_is("Allow screen capture for this session"))
+    button = await run.find_scrolling(text_is("Allow screen capture for this session"), what="Allow screen capture button")
     if button is None:
         decide(ch, False, "no “Allow screen capture for this session” button in the state")
         return
@@ -1074,20 +1090,65 @@ async def check_bench(run: Run, b1: Check, rest: Check, web: Check) -> None:
     )
 
 
+def press_volume_down_twice(adb: Adb, is_emulator: bool) -> str:
+    """Two presses of the hardware volume-down key, 300 ms apart. Returns how it was done.
+
+    Accessibility key filtering sees only keys that come from an input device, not keys injected
+    with `adb shell input keyevent`. So the presses are written to the device's own key input
+    node (the adb shell user may do that), or sent through the emulator console.
+    """
+    code, out = adb.shell("getevent -p", timeout=20)
+    device = None
+    current = None
+    for line in out.splitlines():
+        m = re.match(r"add device \d+: (\S+)", line)
+        if m:
+            current = m.group(1)
+            in_keys = False
+        elif "KEY (0001):" in line:
+            in_keys = True
+            if re.search(r"\b0072\b", line.split(":", 1)[1]) and device is None:
+                device = current
+        elif re.match(r"\s+[A-Z]+ \(", line):
+            in_keys = False
+        elif current and in_keys and re.search(r"\b0072\b", line) and device is None:
+            device = current
+    if device:
+        press = f"sendevent {device} 1 114 1; sendevent {device} 0 0 0; sendevent {device} 1 114 0; sendevent {device} 0 0 0"
+        code, out = adb.shell(f"{press}; sleep 0.3; {press}", timeout=20)
+        if code == 0 and "denied" not in out.lower():
+            return f"written to the key input device {device}"
+    if is_emulator:
+        for _ in range(2):
+            adb.run("emu", "event", "send", "EV_KEY:KEY_VOLUMEDOWN:1", "EV_KEY:KEY_VOLUMEDOWN:0", timeout=20)
+            time.sleep(0.3)
+        return "sent through the emulator console"
+    return "no key input device was writable"
+
+
 async def check_stop(run: Run, ch: Check, recover: Check) -> None:
     hub, adb, logcat = run.hub, run.adb, run.logcat
     if not await hub.ensure_running():
         decide(ch, False, "the agent could not be set to Running before the test")
         return
     since, lm = hub.mark(), logcat.mark()
-    await adb.ashell("input keyevent KEYCODE_VOLUME_DOWN KEYCODE_VOLUME_DOWN")
+    how = await asyncio.to_thread(press_volume_down_twice, adb, run.is_emulator)
     stopped = await hub.wait(lambda m: m.get("type") == "stopped", since, 8)
+    keys_seen = len([line for line in logcat.lines[lm:] if "key: KEYCODE_VOLUME_DOWN down" in line])
+    if stopped is None and keys_seen < 2:
+        ch.status = UNVERIFIED
+        ch.detail = (
+            f"the script could not press the hardware key on this device ({how}; the service saw {keys_seen} "
+            "volume-down press(es)); keys injected with `adb shell input` never reach accessibility key filtering"
+        )
+        recover.detail = "not tried: the stop could not be triggered"
+        return
     pill = await logcat.wait(r"pill: Stopped.*?\[(\d+),(\d+),(\d+),(\d+)\]", lm, 4)
     await run.shot("pill-stopped")
     refused = await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5)
     decide(
         ch, stopped is not None and Hub.err(refused) == "stopped",
-        f"two volume-down key presses → {'`stopped` by ' + str(stopped.get('by')) if stopped else 'NO `stopped` message'}; "
+f"two volume-down key presses ({how}) → {'`stopped` by ' + str(stopped.get('by')) if stopped else 'NO `stopped` message'}; "
         f"pill {'showed Stopped' if pill else 'text not seen in the log'}; an action sent afterwards answered {Hub.err(refused)}",
     )
     if stopped is None:
@@ -1171,6 +1232,15 @@ def write_reports(run: Run) -> None:
     (out / "bench-summary.md").write_text("\n".join(bench) + "\n")
     (out / "freefall-logcat.txt").write_text("\n".join(run.logcat.lines) + "\n")
 
+    log("\n::group::The app's own log lines (logcat tag Freefall)")
+    for line in run.logcat.lines:
+        log(line.strip())
+    log("::endgroup::")
+    crash = (out / "logcat-crash.txt").read_text() if (out / "logcat-crash.txt").exists() else ""
+    if "FATAL" in crash or "AndroidRuntime" in crash:
+        log("::group::Crash log")
+        log(crash[-6000:])
+        log("::endgroup::")
     text = "\n".join(lines) + "\n\n" + "\n".join(bench) + "\n"
     log("\n" + text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")

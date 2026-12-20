@@ -8,11 +8,14 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.util.Size
 import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import dev.zenithblue.freefall.BuildConfig
 import dev.zenithblue.freefall.Harness
+import dev.zenithblue.freefall.arbiter.AgentState
 import dev.zenithblue.freefall.arbiter.UiEvent
 import dev.zenithblue.freefall.bench.ReactBench
 import dev.zenithblue.freefall.state.LoadingHeuristics
@@ -59,7 +62,16 @@ class FreefallA11yService : AccessibilityService() {
         val now = SystemClock.elapsedRealtimeNanos()
         val type = event.eventType
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) trackActivity(event)
+        val wasRunning = h.arbiter.state == AgentState.RUNNING
         h.arbiter.onUiEvent(kindOf(type), now)
+        if (BuildConfig.DEBUG && wasRunning && h.arbiter.state == AgentState.PAUSED_BY_USER) {
+            // Which event was taken for the user: the first thing to look at when the agent pauses itself.
+            Log.i(
+                Harness.LOG_TAG,
+                "pause event: ${AccessibilityEvent.eventTypeToString(type)} pkg=${event.packageName} " +
+                    "cls=${event.className} window=${event.windowId}",
+            )
+        }
         val delay = h.eventBuffer.onEvent(now, type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         val handler = buildHandler ?: return
         handler.removeCallbacks(buildRunnable)
@@ -70,6 +82,7 @@ class FreefallA11yService : AccessibilityService() {
         val h = harness ?: return false
         if (event == null || event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return false
         val now = SystemClock.elapsedRealtimeNanos()
+        if (BuildConfig.DEBUG) Log.i(Harness.LOG_TAG, "key: ${KeyEvent.keyCodeToString(event.keyCode)} down")
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             h.arbiter.onVolumeDown(now)
         } else if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) {
