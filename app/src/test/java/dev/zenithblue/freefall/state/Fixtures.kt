@@ -79,8 +79,15 @@ object Fixtures {
             left = 0, top = KEYBOARD_TOP, right = W, bottom = KEYBOARD_TOP + 120,
         )
         root.add(strip)
+        // Every keyboard has a key or two in the strip; they are described, not written out.
+        strip.add(
+            RawNode(
+                className = "android.widget.ImageButton", rid = "$IME_PKG:id/suggestions_strip_voice_key", desc = "Voice input",
+                left = W - 95, top = KEYBOARD_TOP, right = W, bottom = KEYBOARD_TOP + 120, clickable = true,
+            )
+        )
         if (suggestions.isNotEmpty()) {
-            val w = W / suggestions.size
+            val w = (W - 95) / suggestions.size
             suggestions.forEachIndexed { i, word ->
                 strip.add(
                     RawNode(

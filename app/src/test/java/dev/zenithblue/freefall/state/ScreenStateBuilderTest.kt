@@ -152,7 +152,7 @@ class ScreenStateBuilderTest {
         assertEquals("", ime.flags)
         assertEquals("", ime.rid)
         // It covers the keys, not the keyboard's full screen root window.
-        assertEquals(listOf(0, Fixtures.KEYBOARD_TOP * 1000 / Fixtures.H + 50, 1000), listOf(ime.x1, ime.y1, ime.x2))
+        assertEquals(listOf(0, Fixtures.KEYBOARD_TOP * 1000 / Fixtures.H, 1000), listOf(ime.x1, ime.y1, ime.x2))
         // No key made it into the state: not by text, not by description.
         val words = nodes.flatMap { listOf(it.text, it.desc) }.toSet()
         for (key in listOf("q", "w", "1", "2", "Shift", "Delete", "Space", "Emoji")) assertFalse("key $key", key in words)
@@ -178,6 +178,46 @@ class ScreenStateBuilderTest {
         val five = words("wifi", "wife", "with", "will", "wild")
         assertEquals(1, five.state.nodes.count { it.window == 0 })
         assertEquals(1, words().state.nodes.count { it.window == 0 })
+        // A notice in the strip is a sentence, not a suggested word.
+        assertEquals(1, words("Suggest contact names? Touch for info.").state.nodes.count { it.window == 0 })
+    }
+
+    /**
+     * docs/09 §1.5. The tree is a real one: Settings search with the keyboard open, taken with
+     * `dump_raw` on the Android 14 emulator of the CI device job (AOSP keyboard, 1080x2400).
+     * It is not the dump from the realme X2 Pro test, which is not in the repository.
+     */
+    @Test
+    fun realDumpOfSettingsSearchWithKeyboardFitsTheBudget() {
+        val json = javaClass.getResource("/dumps/settings_search_keyboard_emulator_api34.json")!!.readText()
+        val snap = RawDump.toSnapshot(json)
+        val keyboard = snap.windows.single { it.type == RawWindow.TYPE_INPUT_METHOD }
+        var keys = 0
+        fun count(n: RawNode) {
+            if (n.className?.endsWith("Key") == true) keys++
+            n.children.forEach { count(it) }
+        }
+        count(keyboard.root)
+        assertEquals("the dump holds the whole keyboard", 33, keys)
+
+        val state = ScreenStateBuilder().build(snap, 1, true, 0L) { 1L }.state
+        val tokens = StateBudget.screenTokens(state.pkg, state.nodes)
+        assertTrue("$tokens tokens", tokens <= StateBudget.MAX_TOKENS)
+        assertTrue("$tokens tokens: this screen should be far below the cap", tokens <= 500)
+        assertFalse(state.trunc)
+        assertTrue(state.ime)
+
+        val ime = state.nodes.single { it.role == "ime" }
+        assertEquals("keyboard", ime.text)
+        assertEquals(listOf(0, 625, 1000, 950), listOf(ime.x1, ime.y1, ime.x2, ime.y2))
+        // Nothing else of the keyboard is in the state: no key, not the voice key, not its notice.
+        assertEquals(listOf(ime), state.nodes.filter { it.window == ime.window })
+        val labels = state.nodes.flatMap { listOf(it.text, it.desc) }.filter { it.isNotEmpty() }
+        for (key in listOf("q", "w", "e", "Shift", "Delete", "Symbols", "Space", "Voice input")) assertFalse(key, key in labels)
+        // The page itself is there: the field with what was typed, and results for it.
+        assertEquals("wifi", state.nodes.single { 'e' in it.flags }.text)
+        assertTrue(state.nodes.count { it.role != "ime" } >= 5)
+        assertTrue(state.n <= 20)
     }
 
     @Test

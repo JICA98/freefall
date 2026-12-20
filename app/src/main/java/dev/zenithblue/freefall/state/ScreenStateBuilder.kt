@@ -159,6 +159,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
         const val MAX_TEXT = 60
         const val SAFETY_TEXT = 80
         const val MAX_SUGGESTIONS = 3
+        const val MAX_SUGGESTION_CHARS = 30
         const val MAX_VISIT = 4000
         const val MAX_ABSORB = 4
         const val LABEL_SEP = "; "
@@ -316,9 +317,11 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
                 }
                 return false
             }
+            // A suggested word is written out as text. A key in the strip (voice input, settings)
+            // only has a description, and a notice the keyboard shows there is a whole sentence.
             fun word(n: RawNode): Boolean {
-                val s = n.ownLabel
-                return s.length >= 2 && s.any { it.isLetter() } && !n.password && !n.editable
+                val s = n.text?.trim().orEmpty()
+                return s.length in 2..MAX_SUGGESTION_CHARS && s.any { it.isLetter() } && !n.password && !n.editable
             }
             val named = parts.filter { word(it) && inStrip(it) }
             val found = if (named.isNotEmpty()) {
@@ -326,7 +329,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
             } else {
                 // The top band of the keyboard, when it holds words and not a row of keys.
                 val band = box[1] + (box[3] - box[1]) * 15 / 100
-                val top = parts.filter { it.top < band && it.ownLabel.isNotEmpty() }
+                val top = parts.filter { it.top < band && !it.text.isNullOrBlank() }
                 if (top.all { word(it) }) top else emptyList()
             }
             return if (found.size in 1..MAX_SUGGESTIONS) found else emptyList()
