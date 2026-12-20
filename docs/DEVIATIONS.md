@@ -67,9 +67,24 @@ Where the code differs from `03-m1-harness-spec.md` / `04-protocol.md`, and why.
 
 36. Plain platform views (no Compose, no Material library) to keep the dependency list to AndroidX core, coroutines, kotlinx-serialization-json and OkHttp. JSON is built and parsed with the kotlinx-serialization-json element API, so the serialization compiler plugin is not needed.
 
-## Not verified (no device or emulator was available)
+## What ran on a device, and what did not
 
-- Everything under "On device / emulator" in `06-acceptance-tests.md`.
-- **The 1×1 `FLAG_WATCH_OUTSIDE_TOUCH` accessibility overlay on API 34+** (03 §7 asks for the result here): implemented, **not tested**. If it does not deliver ACTION_OUTSIDE on some version, user touches are only seen through accessibility events (item 19) and hardware keys.
+**Ran on an emulator** (GitHub Actions run 50586983599, commit `782ab84`, 2026-12-20): the AOSP image "Android SDK built for x86_64", Android 14 / API 34, 1080x2400, on a hosted 2-core Linux runner with software graphics and system animations off, driven by `tools/device_test.py`. Every item under "On device / emulator" in `06-acceptance-tests.md` passed there, and B1–B4 ran 30 trials each. The numbers are in the README and in the pull request.
+
+- **The 1×1 `FLAG_WATCH_OUTSIDE_TOUCH` accessibility overlay on API 34** (03 §7 asks for the result here): **it works.** A touch injected with `adb shell input tap` on the home screen paused the agent, and the app's log named the watcher as the cause (not an accessibility event). It also receives `ACTION_OUTSIDE` for the agent's own accessibility clicks, which is why those are masked (item 19).
+- Background activity starts from the service (`open_app`, `bench_start`), MediaProjection capture on API 34, and WebView nodes in the state (the bench WebView) all worked there.
+
+**Done through adb in that run, because it needs a person otherwise:**
+
+- Screen-capture consent was pre-approved with `appops set … PROJECT_MEDIA allow`. The app's own button then got a yes without the system dialog, so the dialog itself was not exercised.
+- The volume-down presses were written to the emulator's keyboard input device as root. Keys injected with `adb shell input keyevent` never reach accessibility key filtering, so they cannot test this.
+- The "user touch" and the press on the sheet's Cancel button were `adb shell input tap`.
+
+**Still not verified:**
+
+- Any real phone, and any Samsung device (One UI). Android 15 and 16 (the spec targets 14–16; only 14 ran).
+- Latency on a phone, and remote mode over a LAN: in the run the controller was on the same machine as the emulator.
+- `open_url`, `swipe`, `long_press`, `highlight`, `say` and the local server on a device (unit tested or reviewed only).
+- Chrome as the WebView page (the bench WebView was used).
 - Whether a full-screen non-touchable accessibility overlay marks touches as obscured for apps on API 28–30 (it is exempt as a trusted overlay from API 31).
-- Background activity starts from the service (`open_app`, `open_url`, `bench_start`), MediaProjection on API 34–36, WebView accessibility nodes, and the benchmark itself. No latency number has been measured.
+- The task-timing comparison with the 2026-12-19 baseline (docs/05, "secondary, manual").

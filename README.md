@@ -12,7 +12,7 @@ With no adb and no root the app can:
 
 The full design is in [`docs/`](docs/README.md). Where the code differs from the spec, and what has not been tested on a device, is in [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md).
 
-> **Status:** the app builds and its unit tests pass. It has **not been run on a phone or an emulator yet**, and no latency has been measured.
+> **Status:** the app builds, its unit tests pass, and all on-device acceptance checks passed on an **Android 14 emulator in CI** (see [Results of the emulator run](#results-of-the-emulator-run-2026-12-20)). It has **not been run on a real phone yet**.
 
 ## Build
 
@@ -107,7 +107,27 @@ python tools/device_test.py --apk app/build/outputs/apk/debug/app-debug.apk --ou
 
 It reports only what it saw: a check it could not carry out is "unverified", and the benchmark table holds only rows the app sent. Two things are done through adb because they need a person otherwise, and the summary says so: screen-capture consent (`appops set … PROJECT_MEDIA allow`), and, when the tap-through of the system settings does not complete, switching the accessibility service on.
 
-In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 25 minutes of runner time. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 15 billed runner minutes with 30 trials. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+
+### Results of the emulator run (2026-12-20)
+
+GitHub Actions run 50586983599 on commit `782ab84`: AOSP emulator image "Android SDK built for x86_64", Android 14 / API 34, 1080x2400, on a hosted 2-core Linux runner with software graphics, system animations off. All on-device checks of `docs/06` passed. Benchmark, 30 trials per run, first trial discarded, no failed trials, median / p90 in ms from the device's own clock:
+
+| Run | Variant | Mode | Debounce | Trials used | event_lag | build | decide | act | **total** |
+|---|---|---|---|---|---|---|---|---|---|
+| B1 | native | local | 100 ms | 29 of 30 | 8 / 13 | 204 / 209 | 0 / 1 | 2 / 4 | **215 / 218** |
+| B2 | native | local | 30 ms | 29 of 30 | 11 / 15 | 49 / 50 | 0 / 1 | 2 / 4 | **63 / 68** |
+| B3 | native | remote | 100 ms | 29 of 30 | 11 / 15 | 201 / 210 | 2 / 2 | 2 / 3 | **214 / 218** |
+| B4 | webview | local | 100 ms | 29 of 30 | 163 / 168 | 211 / 214 | 1 / 1 | 3 / 6 | **375 / 385** |
+
+How to read it:
+
+- This is an emulator on a small shared CI machine, not a phone. It shows that the pipeline works end to end and where the time goes. It does not show what a Galaxy will do.
+- Against the targets of `docs/05`: local `total` median under 250 ms holds for B1 (215) and B2 (63). `build` under 150 ms holds for B2 (49) and not for B1 (204). `build` includes the debounce wait.
+- B1's `build` is about two debounce periods. The likely cause, inferred from the timings and not traced event by event: Android sends a follow-up content event about 100 ms after the first one, it lands just as the 100 ms debounce is about to fire, and the wait starts over. At 30 ms the state is built before that event arrives.
+- B3: the controller ran on the same machine and was reached through the emulator's host loopback, so its `decide` of 2 ms says nothing about a LAN.
+- B4: `event_lag` of 163 ms is how long the WebView took to report the page's change to accessibility.
+- The first state for Settings arrived 1.4 s after `open_app` on a cold start and 0.5 s on a warm start.
 
 ## Safety
 

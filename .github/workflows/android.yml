@@ -63,8 +63,8 @@ jobs:
         run: python -m unittest discover -s tools/tests -v
 
   # On-device acceptance checks (docs/06) and the benchmark (docs/05) on an emulator.
-  # Runs only when the pull request carries one of these labels, because it takes about
-  # 25 minutes of runner time:
+  # Runs only when the pull request carries one of these labels, because the full run takes
+  # about 15 billed runner minutes:
   #   device-test        30 trials per benchmark run, as docs/05 asks
   #   device-test-quick  5 trials per run, for checking the job itself
   # Take the label off again to keep later pushes cheap. The numbers come from a small
