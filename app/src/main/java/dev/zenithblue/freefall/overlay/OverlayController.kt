@@ -776,6 +776,8 @@ class OverlayController(
         main.postDelayed({
             val own = lastOwnTouchNs
             if (own != 0L && abs(own - t) <= OWN_TOUCH_WINDOW_NS) return@postDelayed
+            // The agent's own taps reach the watcher too. They are not the user: the bar stays as it is.
+            if (h.arbiter.isOwnTouch(t)) return@postDelayed
             if (typing) {
                 // With the keyboard up, the app is behind our own window, so a touch we only
                 // hear about here landed on the keyboard: the user is typing to us.
@@ -1200,7 +1202,8 @@ class OverlayController(
         const val WORKING_MAX_MS = 8000L
         const val MENU_MS = 5000L
         const val CAPTURE_HIDE_MS = 34L
-        const val REPLAY_DELAY_MS = 80L
+        /** Until the bar's window is small again; a tap handed on sooner would land on the bar's own window. */
+        const val REPLAY_DELAY_MS = 180L
         const val IME_POLL_MS = 120L
         /** Ask for the keyboard again during the first second and a half. */
         const val IME_ASK_POLLS = 12

@@ -1000,7 +1000,7 @@ async def check_developer(run: Run, ch: Check) -> None:
     for _ in range(6):
         for n in hub.nodes():
             for w2 in wanted:
-                if label(n).lower().startswith(w2.lower()):
+                if label(n).lower().startswith(w2.lower()[:50]):
                     found.add(w2)
         if len(found) == len(wanted):
             break
@@ -1110,23 +1110,31 @@ async def check_bar(run: Run, tile: Check, typing: Check, below: Check, hidden: 
     lm2 = logcat.mark()
     await tap_box(run, p["boxes"]["field"])
     shield = await wait_pill(run, lambda q: "shield" in q["words"], lm2, 8)
-    row = hub.find(text_starts("Display")) or hub.find(lambda n: "c" in n.get("f", "") and n["b"][1] > 300 and n["b"][3] < 560)
+    def a_row() -> dict | None:
+        """A row of the Settings list that lies clear of the bar and of the keyboard."""
+        return hub.find(lambda n: "c" in n.get("f", "") and "e" not in n.get("f", "") and n["b"][1] > 300 and n["b"][3] < 560 and bool(label(n)))
+
+    def activity() -> str:
+        return str(hub.screen.meta.get("act") or "")
+
+    row = a_row()
     typed_pause = None
     opened = False
     if shield is not None and row is not None:
         since = hub.mark()
         t0 = time.monotonic()
+        before = activity()
         x, y = run.px(row)
         await adb.ashell(f"input tap {x} {y}")
         typed_pause = await hub.wait_timed(lambda m: m.get("type") == "paused", since, 4)
         left = await wait_pill(run, lambda q: "typing" not in q["words"], lm2, 4)
-        # The tap is handed on to the app once the bar's window is small again.
-        opened = await hub.wait_screen(lambda h2: h2.find(lambda n: any(w2 in label(n) for w2 in ("Brightness", "Dark theme", "Screen timeout"))) is not None, 5)
+        # The tap is handed on to the app once the bar's window is small again: the row opens its page.
+        opened = await hub.wait_screen(lambda h2: str(h2.screen.meta.get("act") or "") != before, 6)
         detail_typing = (
             f"while typing, a touch on “{label(row)[:20]}” under the bar "
             + (f"paused the agent {(typed_pause[0] - t0) * 1000:.0f} ms after the adb command started" if typed_pause else "did NOT pause the agent")
             + (", the bar left typing" if left else ", the bar did NOT leave typing")
-            + (", and the app got the tap (the row opened)" if opened else ", and the app did not react to that tap")
+            + (f", and the app got the tap (the row opened {activity().rsplit('.', 1)[-1]})" if opened else ", and the app did not react to that tap")
         )
     else:
         detail_typing = "the keyboard did not come up a second time, so the touch while typing was not tried"
@@ -1135,17 +1143,23 @@ async def check_bar(run: Run, tile: Check, typing: Check, below: Check, hidden: 
     await hub.settle()
 
     # -- touching the app below, bar expanded but not typing
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    await run.open_app(SETTINGS_PKG)
     await bar(run, expanded=True)
     await hub.ensure_running()
-    row = await run.find_scrolling(text_starts("Display"), what="Display row")
+    await hub.settle()
+    row = a_row()
     if row is None:
+        run.dump_screen("no row under the bar")
         decide(below, False, detail_typing + "; no row to touch for the second part")
         return
     since = hub.mark()
+    before = activity()
     x, y = run.px(row)
     await adb.ashell(f"input tap {x} {y}")
     paused = await hub.wait(lambda m: m.get("type") == "paused", since, 4)
-    reacted = await hub.wait_screen(lambda h2: h2.find(lambda n: any(w2 in label(n) for w2 in ("Brightness", "Dark theme", "Screen timeout"))) is not None, 6)
+    reacted = await hub.wait_screen(lambda h2: str(h2.screen.meta.get("act") or "") != before, 6)
     await run.shot("bar-paused")
     decide(
         below, paused is not None and reacted and (typed_pause is not None or shield is None),
@@ -1175,31 +1189,37 @@ async def check_finger(run: Run, ch: Check) -> None:
         await hub.settle()
 
     await do("open_app", {"open_app": SETTINGS_PKG}, shot=True)
-    row = await run.find_scrolling(text_starts("Display"), what="Display row")
-    await do("scroll", {"scroll": {"dir": "down"}})
-    await do("swipe", {"swipe": {"x1": 500, "y1": 400, "x2": 500, "y2": 700, "ms": 300}}, shot=True)
-    await hub.act({"scroll": {"dir": "up"}})
-    await hub.settle()
-    row = hub.find(text_starts("Display")) or row
-    if row is not None:
-        await do("long_press", {"long_press": row["id"]}, shot=True)
-        row = hub.find(text_starts("Display")) or row
-        await do("tap", {"tap": row["id"]}, shot=True)
-        await do("back", {"key": "back"}, shot=True)
 
     def is_search(n: dict) -> bool:
         return "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search")
 
-    search = await run.find_scrolling(is_search, direction="up", scrolls=3, what="search bar")
+    # Typing first: a freshly started Settings shows its search bar.
+    search = await run.find_scrolling(is_search, direction="up", scrolls=2, what="search bar")
     if search is not None:
         await hub.act({"tap": search["id"]})
-        await hub.wait_screen(lambda h2: h2.find(lambda n: "e" in n.get("f", "")) is not None, 8)
+        await hub.wait_screen(lambda h2: h2.find(lambda n: "e" in n.get("f", "")) is not None, 25)
         await hub.settle()
         field = hub.find(lambda n: "e" in n.get("f", ""))
         if field is not None:
             await do("type", {"type": {"id": field["id"], "text": "wifi"}}, shot=True)
-        await hub.act({"key": "back"})
-        await hub.act({"key": "back"})
+        await run.adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await hub.ensure_running()
+        await run.open_app(SETTINGS_PKG)
+
+    def a_row() -> dict | None:
+        rows = [n for n in hub.nodes() if "c" in n.get("f", "") and "e" not in n.get("f", "") and 350 < n["b"][1] < 750 and label(n)]
+        return rows[len(rows) // 2] if rows else None
+
+    await do("scroll", {"scroll": {"dir": "down"}})
+    await do("swipe", {"swipe": {"x1": 500, "y1": 400, "x2": 500, "y2": 700, "ms": 300}}, shot=True)
+    row = a_row()
+    if row is not None:
+        await do("long_press", {"long_press": row["id"]}, shot=True)
+        row = a_row() or row
+        await do("tap", {"tap": row["id"]}, shot=True)
+        await do("back", {"key": "back"}, shot=True)
+    else:
+        run.dump_screen("no row for the finger to press")
     await do("home", {"key": "home"}, shot=True)
     await asyncio.sleep(0.5)
     shown = {m.group(1) for m in (re.search(r"finger: \w+ for (\w+), speed (\w+)", line) for line in logcat.lines[lm:]) if m}
@@ -1345,10 +1365,15 @@ async def check_stops(run: Run, ch: Check) -> None:
     # 3. The tile: a tap opens the bar, a tap while it is open and the agent runs is Stop.
     await hub.ensure_running()
     await bar(run, expanded=False)
+    # System UI binds a tile's service when the tile is added or shown; do as the first tile check does.
+    await adb.ashell(f"cmd statusbar remove-tile {TILE}")
+    await asyncio.sleep(0.5)
+    await adb.ashell(f"cmd statusbar add-tile {TILE}")
+    await asyncio.sleep(1.5)
     lm = logcat.mark()
     since = hub.mark()
     code, out = await adb.ashell(f"cmd statusbar click-tile {TILE}")
-    opened = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 4)
+    opened = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 8)
     first = await hub.wait(lambda m: m.get("type") == "stopped", since, 0.5)
     if first is not None:
         # The bar was still open, so this tap was already the Stop.

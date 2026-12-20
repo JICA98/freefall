@@ -224,6 +224,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         router.broadcast(Protocol.resumed(tNs))
         overlay.setState(AgentState.RUNNING)
         timeline.add(tNs, "arbiter", "resumed")
+        refreshTile()
     }
 
     override fun onStopped(by: String) {
@@ -233,6 +234,18 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         taskLog.onStop(System.currentTimeMillis())
         settings.taskLog = taskLog.save()
         timeline.add("arbiter", "stopped by $by")
+        refreshTile()
+    }
+
+    /** The Quick Settings tile says what its next tap does; have System UI ask it again. */
+    private fun refreshTile() {
+        try {
+            android.service.quicksettings.TileService.requestListeningState(
+                service, android.content.ComponentName(service, dev.zenithblue.freefall.ui.FreefallTileService::class.java),
+            )
+        } catch (e: Exception) {
+            // The tile is not added, or System UI is busy: it refreshes the next time it is shown.
+        }
     }
 
     private fun loadRules(): SafetyRules = try {
