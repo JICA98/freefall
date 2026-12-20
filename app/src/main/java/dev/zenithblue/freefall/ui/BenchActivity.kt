@@ -21,6 +21,7 @@ import dev.zenithblue.freefall.bench.BenchRow
 import dev.zenithblue.freefall.bench.BenchStats
 import dev.zenithblue.freefall.bench.LatencyLog
 import dev.zenithblue.freefall.bench.ReactBench
+import dev.zenithblue.freefall.net.Protocol
 import kotlin.random.Random
 
 /**
@@ -104,8 +105,12 @@ class BenchActivity : Activity(), ReactBench.Ui {
         val v = intent.getStringExtra(EXTRA_VARIANT) ?: return
         val mode = intent.getStringExtra(EXTRA_MODE) ?: "remote"
         val n = intent.getIntExtra(EXTRA_N, DEFAULT_TRIALS)
+        val asked = intent.getIntExtra(EXTRA_DEBOUNCE, -1)
         intent.removeExtra(EXTRA_VARIANT)
-        handler.postDelayed({ startRun(v, mode, Harness.instance?.settings?.debounceMs ?: 100, n, byUser = false) }, 500)
+        handler.postDelayed({
+            val debounce = if (asked > 0) asked.toLong() else Harness.instance?.settings?.debounceMs ?: 100
+            startRun(v, mode, debounce, n, byUser = false)
+        }, 500)
     }
 
     private fun startRun(variant: String, mode: String, debounceMs: Long, trials: Int, byUser: Boolean = true) {
@@ -116,6 +121,7 @@ class BenchActivity : Activity(), ReactBench.Ui {
         }
         if (mode == "remote" && !h.controller.connected && h.local.clients == 0) {
             tvStatus.text = "Remote mode needs a connected controller (tools/controller.py bench)."
+            h.timeline.add("bench", "run not started: no controller connected")
             return
         }
         stopRun(null)
@@ -130,10 +136,13 @@ class BenchActivity : Activity(), ReactBench.Ui {
             h.eventBuffer.debounceMs = savedDebounce
             savedDebounce = -1L
             tvStatus.text = "The agent is ${h.arbiter.state.name}. Tap the pill or send resume, then start the run again."
+            h.timeline.add("bench", "run not started: agent is ${h.arbiter.state.name}")
+            h.router.broadcast(Protocol.error("bench_start refused: agent is ${h.arbiter.state.name.lowercase()}"))
             return
         }
         val run = ReactBench.Run("r${System.currentTimeMillis() / 1000}", variant, mode, trials, debounceMs)
         ReactBench.start(run, this)
+        h.timeline.add("bench", "run ${run.id} started: $variant $mode debounce=${debounceMs}ms n=$trials")
         tvResults.text = ""
         tvStatus.text = "Run ${run.id}: $variant, $mode, debounce $debounceMs ms, $trials trials. Hands off the screen."
         nativeStage.visibility = if (variant == "native") View.VISIBLE else View.GONE
@@ -214,6 +223,7 @@ class BenchActivity : Activity(), ReactBench.Ui {
         const val EXTRA_VARIANT = "variant"
         const val EXTRA_MODE = "mode"
         const val EXTRA_N = "n"
+        const val EXTRA_DEBOUNCE = "debounce_ms"
         const val DEFAULT_TRIALS = 30
         const val MIN_DELAY_MS = 2000L
         const val MAX_DELAY_MS = 5000L

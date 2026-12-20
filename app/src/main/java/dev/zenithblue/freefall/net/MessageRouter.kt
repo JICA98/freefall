@@ -97,8 +97,10 @@ class MessageRouter(private val h: Harness) {
                     .putExtra(BenchActivity.EXTRA_VARIANT, m.variant)
                     .putExtra(BenchActivity.EXTRA_MODE, m.mode)
                     .putExtra(BenchActivity.EXTRA_N, m.n)
+                    .putExtra(BenchActivity.EXTRA_DEBOUNCE, m.debounceMs ?: -1)
             )
-            h.timeline.add("bench", "start requested by controller: ${m.variant} ${m.mode} n=${m.n}")
+            h.timeline.add("bench", "start requested by controller: ${m.variant} ${m.mode} n=${m.n}" +
+                    (m.debounceMs?.let { " debounce=${it}ms" } ?: ""))
         } catch (e: Exception) {
             broadcast(Protocol.error("bench_start failed"))
         }

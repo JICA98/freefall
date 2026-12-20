@@ -74,7 +74,7 @@ class FreefallA11yService : AccessibilityService() {
             h.arbiter.onVolumeDown(now)
         } else if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) {
             // Any other hardware key is the user doing something.
-            h.arbiter.onUserTouch(now)
+            h.arbiter.onUserTouch(now, "key")
         }
         return false // never swallow the user's keys
     }

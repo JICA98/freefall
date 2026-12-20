@@ -96,6 +96,19 @@ The screen shows median and p90 of `event_lag`, `build`, `decide`, `act` and `to
 
 The bench screen also has a **Send** button that does nothing but log. Tap it through the controller (`tap eN`) to see the safety confirm sheet.
 
+## On-device test run
+
+`tools/device_test.py` drives one emulator or phone through adb and the app's own protocol. It runs the "On device / emulator" checks of [`docs/06-acceptance-tests.md`](docs/06-acceptance-tests.md) and the four benchmark runs, and writes `summary.md`, `bench-summary.md`, `bench.csv`, the protocol log, the app's log lines and screenshots to a folder. It needs a **debug** build (it reads the app's storage with `run-as` and follows the timeline that debug builds mirror to logcat under the tag `Freefall`).
+
+```bash
+python -m pip install websockets
+python tools/device_test.py --apk app/build/outputs/apk/debug/app-debug.apk --out device-test-out
+```
+
+It reports only what it saw: a check it could not carry out is "unverified", and the benchmark table holds only rows the app sent. Two things are done through adb because they need a person otherwise, and the summary says so: screen-capture consent (`appops set … PROJECT_MEDIA allow`), and, when the tap-through of the system settings does not complete, switching the accessibility service on.
+
+In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 25 minutes of runner time. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+
 ## Safety
 
 - **Confirm:** a tap whose target, an ancestor, or a neighbour in the same row says send, pay, buy, purchase, order, checkout, delete, remove, uninstall, transfer, post, publish, share, call or subscribe (`res/raw/safety_rules.json`) shows a sheet with a 3 s countdown. You can allow or cancel; the controller can approve with `confirm`. With no approval the action is cancelled.

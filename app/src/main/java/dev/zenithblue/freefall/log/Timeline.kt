@@ -10,15 +10,21 @@ class Timeline(private val capacity: Int = 200, private val nowNs: () -> Long) {
     @Volatile
     var onChange: (() -> Unit)? = null
 
+    /** Gets every entry as it is added (debug builds mirror the timeline to logcat). */
+    @Volatile
+    var sink: ((Entry) -> Unit)? = null
+
     fun add(tag: String, message: String) {
         add(nowNs(), tag, message)
     }
 
     fun add(tNs: Long, tag: String, message: String) {
+        val entry = Entry(tNs, tag, message)
         synchronized(entries) {
             if (entries.size >= capacity) entries.removeFirst()
-            entries.addLast(Entry(tNs, tag, message))
+            entries.addLast(entry)
         }
+        sink?.invoke(entry)
         onChange?.invoke()
     }
 

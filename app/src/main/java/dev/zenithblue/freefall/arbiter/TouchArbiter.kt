@@ -34,6 +34,11 @@ class TouchArbiter(
     @Volatile
     var eventPauseEnabled: Boolean = true
 
+    /** What caused the last pause: "touch", "key" or "event CLICKED" and the like. For the log. */
+    @Volatile
+    var lastPauseCause: String = ""
+        private set
+
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<Listener>()
 
     private var eventMaskFromNs = 0L
@@ -101,19 +106,20 @@ class TouchArbiter(
     fun onUiEvent(kind: UiEvent, tNs: Long) {
         if (kind == UiEvent.OTHER || !eventPauseEnabled) return
         val masked = synchronized(this) { tNs in eventMaskFromNs..eventMaskUntilNs }
-        if (!masked) userActivity(tNs)
+        if (!masked) userActivity(tNs, "event ${kind.name}")
     }
 
-    /** A real touch outside our own windows. */
-    fun onUserTouch(tNs: Long) {
+    /** A real touch outside our own windows, or ([cause] = "key") a hardware key. */
+    fun onUserTouch(tNs: Long, cause: String = "touch") {
         val masked = synchronized(this) { tNs in touchMaskFromNs..touchMaskUntilNs }
-        if (!masked) userActivity(tNs)
+        if (!masked) userActivity(tNs, cause)
     }
 
-    private fun userActivity(tNs: Long) {
+    private fun userActivity(tNs: Long, cause: String) {
         val paused = synchronized(this) {
             lastUserActivityNs = tNs
             if (state == AgentState.RUNNING) {
+                lastPauseCause = cause
                 state = AgentState.PAUSED_BY_USER
                 true
             } else {

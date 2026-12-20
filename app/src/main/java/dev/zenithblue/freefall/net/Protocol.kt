@@ -34,7 +34,8 @@ sealed class Inbound {
     data class Confirm(val aid: String, val i: Int, val ok: Boolean) : Inbound()
     object Resume : Inbound()
     object Stop : Inbound()
-    data class BenchStart(val variant: String, val n: Int, val mode: String) : Inbound()
+    /** [debounceMs] is null when the controller did not ask for one (the app's setting is used). */
+    data class BenchStart(val variant: String, val n: Int, val mode: String, val debounceMs: Int? = null) : Inbound()
     data class Invalid(val reason: String) : Inbound()
 }
 
@@ -244,7 +245,9 @@ object Protocol {
                 val mode = string(obj["mode"]) ?: "remote"
                 if (variant != "native" && variant != "webview") return Inbound.Invalid("unknown variant")
                 if (mode != "remote" && mode != "local") return Inbound.Invalid("unknown mode")
-                Inbound.BenchStart(variant, (int(obj["n"]) ?: 30).coerceIn(1, 500), mode)
+                // debounce_ms is not in docs/04 (see docs/DEVIATIONS.md): runs B1 and B2 differ only in it.
+                val debounce = int(obj["debounce_ms"])?.coerceIn(30, 300)
+                Inbound.BenchStart(variant, (int(obj["n"]) ?: 30).coerceIn(1, 500), mode, debounce)
             }
             else -> Inbound.Invalid("unknown type ${type?.take(24)}")
         }

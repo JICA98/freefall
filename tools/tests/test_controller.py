@@ -165,6 +165,7 @@ class EndToEndTest(unittest.IsolatedAsyncioTestCase):
             start = json.loads(await ws.recv())
             self.assertEqual("bench_start", start["type"])
             self.assertEqual("remote", start["mode"])
+            self.assertEqual(30, start["debounce_ms"])
             seq = 1
             await ws.send(json.dumps(dict(STATE, seq=seq)))
             for trial in range(1, n + 1):
@@ -189,7 +190,7 @@ class EndToEndTest(unittest.IsolatedAsyncioTestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        args = c.argparse.Namespace(mode="bench", host="127.0.0.1", port=port, token="t0k", quiet=True, n=4, variant="native")
+        args = c.argparse.Namespace(mode="bench", host="127.0.0.1", port=port, token="t0k", quiet=True, n=4, variant="native", debounce=30)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             server = asyncio.create_task(c.run_server(args))

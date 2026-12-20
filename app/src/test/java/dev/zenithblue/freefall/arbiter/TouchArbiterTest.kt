@@ -33,6 +33,22 @@ class TouchArbiterTest {
     }
 
     @Test
+    fun theCauseOfAPauseIsRemembered() {
+        val a = arbiter()
+        a.onUiEvent(UiEvent.CLICKED, now)
+        assertEquals("event CLICKED", a.lastPauseCause)
+        a.resumeByUser()
+        now += ms(1000)
+        a.onUserTouch(now)
+        assertEquals("touch", a.lastPauseCause)
+        a.resumeByUser()
+        now += ms(1000)
+        a.onUserTouch(now, "key")
+        assertEquals("key", a.lastPauseCause)
+        assertEquals(AgentState.PAUSED_BY_USER, a.state)
+    }
+
+    @Test
     fun moreUserActivityWhilePausedRestartsTheIdleClock() {
         val a = arbiter()
         a.onUserTouch(now)

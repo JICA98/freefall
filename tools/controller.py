@@ -468,12 +468,15 @@ async def repl_session(link: Link, quiet_states: bool = False) -> None:
             print(f"connection ended: {task.exception()}")
 
 
-async def bench_session(link: Link, variant: str, n: int) -> list[dict]:
+async def bench_session(link: Link, variant: str, n: int, debounce_ms: int | None = None) -> list[dict]:
     """Remote benchmark: tap TARGET the moment a state shows it. Returns the app's bench rows."""
     rows: list[dict] = []
     armed = True
     finished = asyncio.Event()
-    await link.send({"v": V, "type": "bench_start", "variant": variant, "n": n, "mode": "remote"})
+    start = {"v": V, "type": "bench_start", "variant": variant, "n": n, "mode": "remote"}
+    if debounce_ms is not None:
+        start["debounce_ms"] = debounce_ms  # not in docs/04, see docs/DEVIATIONS.md
+    await link.send(start)
 
     async def on_message(msg: dict) -> None:
         nonlocal armed
@@ -526,7 +529,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 if log_path:
                     print(f"logging to {log_path}", flush=True)
                 if args.mode == "bench":
-                    rows = await bench_session(link, args.variant, args.n)
+                    rows = await bench_session(link, args.variant, args.n, getattr(args, "debounce", None))
                     print(bench_table(rows), flush=True)
                     stop.set()
                 else:
@@ -567,6 +570,7 @@ def main(argv: list[str] | None = None) -> None:
         if name == "bench":
             s.add_argument("--n", type=int, default=30)
             s.add_argument("--variant", choices=("native", "webview"), default="native")
+            s.add_argument("--debounce", type=int, default=None, help="debounce in ms for this run (default: the app's setting)")
         if name == "task":
             s.add_argument("--run", default=None, help="name of the log file, logs/<run>.jsonl")
     c = sub.add_parser("connect")

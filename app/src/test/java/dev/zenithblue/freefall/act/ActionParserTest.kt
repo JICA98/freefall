@@ -129,6 +129,11 @@ class ActionParserTest {
             Inbound.BenchStart("native", 30, "remote"),
             Protocol.parseInbound("""{"v":1,"type":"bench_start","variant":"native","n":30,"mode":"remote"}"""),
         )
+        // debounce_ms is optional and clamped to what the event buffer accepts.
+        assertEquals(
+            Inbound.BenchStart("webview", 5, "local", 30),
+            Protocol.parseInbound("""{"v":1,"type":"bench_start","variant":"webview","n":5,"mode":"local","debounce_ms":10}"""),
+        )
         assertTrue(Protocol.parseInbound("""{"v":2,"type":"resume"}""") is Inbound.Invalid)
         assertTrue(Protocol.parseInbound("""{"v":1,"type":"dance"}""") is Inbound.Invalid)
         assertTrue(Protocol.parseInbound("not json") is Inbound.Invalid)

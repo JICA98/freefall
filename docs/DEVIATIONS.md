@@ -56,6 +56,13 @@ Where the code differs from `03-m1-harness-spec.md` / `04-protocol.md`, and why.
 34. **WebView variant.** `assets/react.html` is a byte-for-byte copy of `docs/bench/react.html`. `t_visible` and `t_clicked` come from a hook injected after page load (a MutationObserver on the button's style, and a click listener) that calls a JavaScript bridge; the timestamps are taken on the native side.
 35. **Runs** are started from the bench screen (B1–B4 buttons) or by `bench_start`. A trial that does not complete within 8 s of TARGET showing is written with `ok=0`. Statistics leave out failed trials and the first trial.
 
+37. **`bench_start` takes an optional `"debounce_ms"`** (30–300, not in 04), so a controller can start B1 (100 ms) and B2 (30 ms) without touching the phone. Without it the app's own setting is used, as before. `tools/controller.py bench --debounce 30` sends it. A `bench_start` that is refused because the agent is not RUNNING is answered with `{"type":"error","reason":"bench_start refused: agent is paused"}`.
+
+## Testing aids (debug builds only)
+
+38. **Timeline in logcat.** Debug builds mirror every timeline entry to logcat under the tag `Freefall`, plus the status pill's text with its position and the position of the confirm sheet's two buttons. The pill and the sheet are hidden from the accessibility tree on purpose, so this is how `tools/device_test.py` can see and press them. Release builds log nothing. The "paused by user" timeline entry now names the cause (`touch`, `key`, or the accessibility event kind).
+39. **`tools/device_test.py` and the `device` CI job** are not in the spec. The job runs the on-device checks of 06 and the runs of 05 on an Android 14 emulator when a pull request carries the label `device-test` (or `device-test-quick`), using the third-party action `reactivecircus/android-emulator-runner`.
+
 ## UI
 
 36. Plain platform views (no Compose, no Material library) to keep the dependency list to AndroidX core, coroutines, kotlinx-serialization-json and OkHttp. JSON is built and parsed with the kotlinx-serialization-json element API, so the serialization compiler plugin is not needed.

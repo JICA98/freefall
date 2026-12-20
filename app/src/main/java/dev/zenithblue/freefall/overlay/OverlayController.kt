@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,6 +16,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.zenithblue.freefall.BuildConfig
 import dev.zenithblue.freefall.Harness
 import dev.zenithblue.freefall.R
 import dev.zenithblue.freefall.arbiter.AgentState
@@ -200,6 +202,7 @@ class OverlayController(
                 sheetBase = "The agent wants to act on “${text.take(60)}” (matched: $reason)."
                 sheetEndsAt = SystemClock.elapsedRealtime() + countdownMs
                 tickSheet.run()
+                debugBounds("sheet: cancel, allow", cancel, allow)
             } catch (e: Exception) {
                 h.timeline.add("overlay", "confirm sheet failed: ${e.javaClass.simpleName}")
             }
@@ -287,6 +290,32 @@ class OverlayController(
             latencyMs >= 0 && state == AgentState.RUNNING -> "$base · $latencyMs ms"
             else -> base
         }
+        if (base != loggedPill) {
+            loggedPill = base
+            debugBounds("pill: $base", p)
+        }
+    }
+
+    private var loggedPill = ""
+
+    /**
+     * Debug builds only: writes where one of our views is on screen to logcat, once it has been
+     * laid out. Nothing of ours is in the accessibility tree, so this is how
+     * tools/device_test.py finds the pill and the sheet's buttons.
+     */
+    private fun debugBounds(label: String, vararg views: View) {
+        if (!BuildConfig.DEBUG) return
+        main.postDelayed({
+            val sb = StringBuilder(label)
+            val xy = IntArray(2)
+            for (v in views) {
+                if (!v.isAttachedToWindow) return@postDelayed
+                v.getLocationOnScreen(xy)
+                sb.append(" [").append(xy[0]).append(',').append(xy[1]).append(',')
+                    .append(xy[0] + v.width).append(',').append(xy[1] + v.height).append(']')
+            }
+            Log.i(Harness.LOG_TAG, sb.toString())
+        }, DEBUG_BOUNDS_DELAY_MS)
     }
 
     // ---- window params -----------------------------------------------------------------
@@ -347,5 +376,6 @@ class OverlayController(
         const val SAY_MS = 3000L
         const val OWN_TOUCH_DELAY_MS = 40L
         const val OWN_TOUCH_WINDOW_NS = 150_000_000L
+        const val DEBUG_BOUNDS_DELAY_MS = 200L
     }
 }

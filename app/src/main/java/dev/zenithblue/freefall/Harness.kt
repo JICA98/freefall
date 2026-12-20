@@ -3,6 +3,7 @@ package dev.zenithblue.freefall
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import dev.zenithblue.freefall.a11y.EventBuffer
 import dev.zenithblue.freefall.a11y.FreefallA11yService
 import dev.zenithblue.freefall.act.ActionDispatcher
@@ -49,6 +50,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
     var denylist: Set<String> = settings.denylist
 
     fun start() {
+        // Debug builds mirror the timeline to logcat, so tools/device_test.py can follow it.
+        if (BuildConfig.DEBUG) timeline.sink = { e -> Log.i(LOG_TAG, "${e.tag}: ${e.message}") }
         arbiter.eventPauseEnabled = settings.eventPause
         arbiter.addListener(this)
         overlay.attach()
@@ -104,7 +107,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         dispatcher.cancelAll("paused")
         router.broadcast(Protocol.paused("user", tNs))
         overlay.setState(AgentState.PAUSED_BY_USER)
-        timeline.add(tNs, "arbiter", "paused by user")
+        timeline.add(tNs, "arbiter", "paused by user (${arbiter.lastPauseCause})")
     }
 
     override fun onResumed(tNs: Long) {
@@ -127,6 +130,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
     }
 
     companion object {
+        const val LOG_TAG = "Freefall"
+
         @Volatile
         var instance: Harness? = null
     }
