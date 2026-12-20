@@ -103,12 +103,12 @@ class SafetyGateT1(
                 if (s.isNotEmpty()) out.add(s)
             }
             addLabel(ScreenStateBuilder.visibleLabel(target))
-            addLabel(ScreenStateBuilder.clean(target.desc))
+            addLabel(ScreenStateBuilder.clean(target.desc, ScreenStateBuilder.SAFETY_TEXT))
 
             var p = target.parent
             var hops = 0
             while (p != null && hops < MAX_ANCESTORS) {
-                addLabel(ScreenStateBuilder.clean(p.ownLabel))
+                addLabel(ScreenStateBuilder.clean(p.ownLabel, ScreenStateBuilder.SAFETY_TEXT))
                 p = p.parent
                 hops++
             }

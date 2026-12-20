@@ -4,11 +4,13 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import dev.zenithblue.freefall.BuildConfig
 import dev.zenithblue.freefall.Harness
 import dev.zenithblue.freefall.act.ActionDispatcher
 import dev.zenithblue.freefall.arbiter.AgentState
 import dev.zenithblue.freefall.bench.ReactBench
 import dev.zenithblue.freefall.capture.FrameCapture
+import dev.zenithblue.freefall.state.RawDump
 import dev.zenithblue.freefall.state.StateHub
 import dev.zenithblue.freefall.ui.BenchActivity
 import kotlin.concurrent.thread
@@ -36,6 +38,17 @@ class MessageRouter(private val h: Harness) {
                 broadcast(Protocol.actionResult(m.aid, 0, "bad_action", tRecvNs, tRecvNs, tRecvNs, null, h.hub.latestSeq))
             }
             Inbound.GetState -> sendFullState()
+            Inbound.DumpRaw -> {
+                val latest = h.hub.latest
+                if (!BuildConfig.DEBUG) {
+                    broadcast(Protocol.error("unknown type dump_raw"))
+                } else if (latest == null) {
+                    broadcast(Protocol.error("dump_raw: no state yet"))
+                } else {
+                    broadcast(Protocol.raw(latest.state.seq, RawDump.toJson(latest)))
+                    h.timeline.add("net", "raw dump of seq ${latest.state.seq} sent")
+                }
+            }
             is Inbound.GetFrame -> thread(name = "ff-frame", isDaemon = true) {
                 val frame = FrameCapture.capture(m.maxSide)
                 broadcast(

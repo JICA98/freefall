@@ -1,0 +1,132 @@
+package dev.zenithblue.freefall.exec
+
+import dev.zenithblue.freefall.act.Action
+import dev.zenithblue.freefall.act.ActionParser
+import dev.zenithblue.freefall.act.BadActionException
+import dev.zenithblue.freefall.net.Protocol
+import dev.zenithblue.freefall.state.ScreenState
+import dev.zenithblue.freefall.state.UiNode
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+
+/**
+ * One screen as the executor model sees it (docs/09 §2), and the way back.
+ *
+ * The model was trained on ids that run `e1…eN` in reading order: nodes sorted by the top and
+ * then the left of their bounds. The protocol's stable ids look the same (`e17`) but mean
+ * something else, so every id that goes to the model or comes back from it is translated here.
+ * The stable ids stay the only ids on the wire and in the dispatcher.
+ *
+ * Plain Kotlin, unit tested.
+ */
+class ModelView private constructor(
+    val pkg: String,
+    val trunc: Boolean,
+    /** The nodes in model order, carrying their model ids. */
+    val nodes: List<UiNode>,
+    private val toStable: Map<String, String>,
+    private val toModel: Map<String, String>,
+) {
+    val n: Int get() = nodes.size
+
+    fun stableId(modelId: String): String? = toStable[modelId]
+
+    fun modelId(stableId: String): String? = toModel[stableId]
+
+    /** `{"pkg":…,"n":N,"trunc":…,"nodes":[…]}` with the node keys `id r t d rid b f w` only. */
+    fun screen(): JsonObject = buildJsonObject {
+        put("pkg", pkg)
+        put("n", n)
+        put("trunc", trunc)
+        putJsonArray("nodes") { for (node in nodes) add(Protocol.node(node)) }
+    }
+
+    /**
+     * What the model wrote, as actions on stable ids. Anything that is not exactly
+     * `{"a":[actions]}` in the strict action grammar, or that names an id this screen
+     * does not have, comes back as one `escalate`.
+     */
+    fun parseOutput(text: String): List<Action> = try {
+        val root = Json.parseToJsonElement(clip(text)) as? JsonObject ?: fail("output is not an object")
+        if (root.size != 1 || "a" !in root) fail("output must be {\"a\":[…]}")
+        val list = root["a"] as? JsonArray ?: fail("\"a\" must be an array")
+        ActionParser.parseBatch(buildJsonArray { for (a in list) add(toStableIds(a)) })
+    } catch (e: BadActionException) {
+        listOf(Action.Escalate("model output: ${e.message}"))
+    } catch (e: SerializationException) {
+        listOf(Action.Escalate("model output: not JSON"))
+    } catch (e: IllegalArgumentException) {
+        listOf(Action.Escalate("model output: not JSON"))
+    }
+
+    /** One of the model's actions with its ids turned into stable ids. For `last` use [toModelIds]. */
+    fun toStableIds(action: JsonElement): JsonElement = mapIds(action) { id ->
+        toStable[id] ?: fail("no element $id on this screen")
+    }
+
+    /** An action on stable ids as the model would have written it; null when an id is not on this screen. */
+    fun toModelIds(action: JsonElement): JsonElement? = try {
+        mapIds(action) { id -> toModel[id] ?: fail("gone") }
+    } catch (e: BadActionException) {
+        null
+    }
+
+    private fun mapIds(action: JsonElement, map: (String) -> String): JsonElement {
+        val obj = action as? JsonObject ?: return action
+        if (obj.size != 1) return action
+        val (key, value) = obj.entries.first()
+        return when (key) {
+            "tap", "long_press" ->
+                if (value is JsonPrimitive && value.isString) buildJsonObject { put(key, map(value.content)) } else action
+            "type", "scroll" -> {
+                val args = value as? JsonObject ?: return action
+                val id = args["id"] as? JsonPrimitive ?: return action
+                if (!id.isString) return action
+                buildJsonObject {
+                    put(key, buildJsonObject { for ((k, v) in args) if (k == "id") put(k, map(id.content)) else put(k, v) })
+                }
+            }
+            else -> action
+        }
+    }
+
+    companion object {
+        const val STOP = "<|im_end|>"
+
+        fun of(state: ScreenState): ModelView {
+            val sorted = state.nodes.withIndex()
+                .sortedWith(compareBy<IndexedValue<UiNode>>({ it.value.y1 }, { it.value.x1 }, { it.index }))
+            val nodes = ArrayList<UiNode>(sorted.size)
+            val toStable = HashMap<String, String>(sorted.size * 2)
+            val toModel = HashMap<String, String>(sorted.size * 2)
+            sorted.forEachIndexed { i, entry ->
+                val modelId = "e${i + 1}"
+                nodes.add(entry.value.copy(id = modelId))
+                toStable[modelId] = entry.value.id
+                toModel[entry.value.id] = modelId
+            }
+            return ModelView(state.pkg, state.trunc, nodes, toStable, toModel)
+        }
+
+        /** The text up to the stop marker, without the empty think block some builds echo. */
+        private fun clip(text: String): String {
+            var s = text
+            val stop = s.indexOf(STOP)
+            if (stop >= 0) s = s.substring(0, stop)
+            val think = s.indexOf("</think>")
+            if (think >= 0) s = s.substring(think + "</think>".length)
+            return s.trim()
+        }
+
+        private fun fail(message: String): Nothing = throw BadActionException(message)
+    }
+}

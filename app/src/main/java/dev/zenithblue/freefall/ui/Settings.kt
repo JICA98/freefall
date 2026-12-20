@@ -29,9 +29,13 @@ class Settings(context: Context) {
             .coerceIn(EventBuffer.MIN_DEBOUNCE_MS, EventBuffer.MAX_DEBOUNCE_MS)
         set(value) = prefs.edit().putLong(KEY_DEBOUNCE, value).apply()
 
-    /** Treat click/scroll/text/window accessibility events as user activity (spec 03 §7). */
+    /**
+     * Also treat clicks, long clicks and scrolls that apps report as user activity. Off by
+     * default (docs/09 §4): real touches and hardware keys always pause the agent, and pages
+     * that move by themselves must not.
+     */
     var eventPause: Boolean
-        get() = prefs.getBoolean(KEY_EVENT_PAUSE, true)
+        get() = prefs.getBoolean(KEY_EVENT_PAUSE, false)
         set(value) = prefs.edit().putBoolean(KEY_EVENT_PAUSE, value).apply()
 
     /** Packages the agent must not act in. Default empty. */

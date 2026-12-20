@@ -3,7 +3,7 @@ package dev.zenithblue.freefall.arbiter
 enum class AgentState { RUNNING, PAUSED_BY_USER, STOPPED }
 
 /** The accessibility event kinds the arbiter cares about. */
-enum class UiEvent { CLICKED, SCROLLED, TEXT_CHANGED, WINDOW_STATE, OTHER }
+enum class UiEvent { CLICKED, LONG_CLICKED, SCROLLED, TEXT_CHANGED, WINDOW_STATE, OTHER }
 
 /**
  * "The user always wins" (spec 03 §7). Decides whether something that happened on screen was
@@ -15,6 +15,11 @@ enum class UiEvent { CLICKED, SCROLLED, TEXT_CHANGED, WINDOW_STATE, OTHER }
  *    after it (plus [EVENT_GRACE_MS]), but at least the action's hold time (an app that was
  *    just opened keeps changing windows for a while) and at most [SETTLE_CAP_MS] after the
  *    action ended.
+ *
+ * What counts as the user (docs/09 §4): a real touch outside our own windows and a hardware
+ * key, always. Accessibility events only when [eventPauseEnabled] is on, and then only a
+ * click, a long click or a scroll outside the agent's own actions. A screen that changes by
+ * itself (a live web page, a carousel) never counts.
  */
 class TouchArbiter(
     private val nowNs: () -> Long,
@@ -30,9 +35,12 @@ class TouchArbiter(
     var state: AgentState = AgentState.RUNNING
         private set
 
-    /** When false, only real touches and keys pause the agent, not accessibility events. */
+    /**
+     * Off by default: only real touches and keys pause the agent. On: a click, long click or
+     * scroll reported by accessibility outside the agent's own actions pauses it too.
+     */
     @Volatile
-    var eventPauseEnabled: Boolean = true
+    var eventPauseEnabled: Boolean = false
 
     /** What caused the last pause: "touch", "key" or "event CLICKED" and the like. For the log. */
     @Volatile
@@ -104,7 +112,9 @@ class TouchArbiter(
     // ---- what the user does ------------------------------------------------------------
 
     fun onUiEvent(kind: UiEvent, tNs: Long) {
-        if (kind == UiEvent.OTHER || !eventPauseEnabled) return
+        if (!eventPauseEnabled) return
+        // Window and content changes happen without anyone touching the phone, so they never count.
+        if (kind != UiEvent.CLICKED && kind != UiEvent.LONG_CLICKED && kind != UiEvent.SCROLLED) return
         val masked = synchronized(this) { tNs in eventMaskFromNs..eventMaskUntilNs }
         if (!masked) userActivity(tNs, "event ${kind.name}")
     }

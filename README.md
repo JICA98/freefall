@@ -39,12 +39,12 @@ The app opens no other network connection. The URL and token are stored in the a
 | Pill | Meaning |
 |---|---|
 | Running · 180 ms | The agent accepts actions. The number is the last action's time from receipt to done. |
-| Paused, tap to resume | You touched the screen (or an app changed it, see below). Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
+| Paused, tap to resume | You touched the screen or pressed a key. Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
 | Stopped, tap to open Freefall | Emergency stop: **press volume down twice within a second**. Only you can restart it, with "Set to Running" in the app. |
 
 After you touch the phone the agent is paused until someone resumes it. So a session with the controller usually starts with `resume`.
 
-"Treat clicks, scrolls and screen changes as my activity" is on by default, as the spec asks. If an app that scrolls or changes screens by itself keeps pausing the agent, switch it off: then only real touches and hardware keys pause it.
+Only a real touch on the screen or a hardware key pauses the agent. Pages that change by themselves (a live web page, a carousel) do not. The switch "Also treat clicks and scrolls that apps report as my activity" is off by default; switched on, a click or scroll that an app reports while the agent is not acting pauses it too.
 
 ## Reference controller
 
@@ -67,6 +67,7 @@ open Gmail         (an app by the name on its launcher icon)
 wait 500           wait stable          done "Dark theme is off"
 tap e14 ; wait stable ; key back        (one batch, up to 8 actions)
 state    show    frame    highlight e9    say "Turning off dark theme"
+dump     (debug builds: saves the raw accessibility tree behind the state to logs/)
 confirm a18 0 yes    resume    stop    bench native 30
 ```
 

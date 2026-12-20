@@ -213,6 +213,7 @@ class FreefallA11yService : AccessibilityService() {
     companion object {
         fun kindOf(eventType: Int): UiEvent = when (eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> UiEvent.CLICKED
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> UiEvent.LONG_CLICKED
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> UiEvent.SCROLLED
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> UiEvent.TEXT_CHANGED
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> UiEvent.WINDOW_STATE

@@ -22,7 +22,7 @@
     <string name="hint_token">Token (optional)</string>
     <string name="save_connect">Save and connect</string>
     <string name="local_server">Local server on 127.0.0.1:8765</string>
-    <string name="event_pause">Treat clicks, scrolls and screen changes as my activity</string>
+    <string name="event_pause">Also treat clicks and scrolls that apps report as my activity</string>
     <string name="section_debounce">Debounce</string>
     <string name="section_safety">Safety</string>
     <string name="hint_denylist">Packages the agent must not act in, comma separated</string>
