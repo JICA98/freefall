@@ -1189,17 +1189,23 @@ async def check_finger(run: Run, ch: Check) -> None:
         await hub.settle()
 
     await do("open_app", {"open_app": SETTINGS_PKG}, shot=True)
+    # open_app answers before the app is up, and the launcher has a search bar of its own:
+    # wait for Settings itself before looking for one.
+    await hub.wait_screen(lambda h2: h2.pkg() == SETTINGS_PKG and len(h2.nodes()) > 0, 10)
+    await hub.settle()
 
     def is_search(n: dict) -> bool:
         return "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search")
 
     # Typing first: a freshly started Settings shows its search bar.
-    search = await run.find_scrolling(is_search, direction="up", scrolls=2, what="search bar")
+    typing = "Settings did not come up"
+    search = await run.find_scrolling(is_search, direction="up", scrolls=2, what="search bar") if hub.pkg() == SETTINGS_PKG else None
     if search is not None:
-        await hub.act({"tap": search["id"]})
+        tapped = await hub.act({"tap": search["id"]})
         await hub.wait_screen(lambda h2: h2.find(lambda n: "e" in n.get("f", "")) is not None, 25)
         await hub.settle()
         field = hub.find(lambda n: "e" in n.get("f", ""))
+        typing = f"the tap on the search bar answered {Hub.err(tapped)} and " + ("a text field came up" if field else f"no text field came up (screen: {run.where()})")
         if field is not None:
             await do("type", {"type": {"id": field["id"], "text": "wifi"}}, shot=True)
         await run.adb.ashell(f"am force-stop {SETTINGS_PKG}")
@@ -1231,6 +1237,7 @@ async def check_finger(run: Run, ch: Check) -> None:
         ch, not missing and not failed,
         f"the app drew the finger for {sorted(shown)} at speed {sorted(speeds)}"
         + (f"; NOT for {missing}" if missing else "")
+        + (f" ({typing})" if "type" in missing else "")
         + (f"; actions that did not run: {failed}" if failed else "; every action ran")
         + " (what it looks like is in the screenshots; the log only says that it was drawn)",
     )
@@ -1934,15 +1941,21 @@ async def check_open_by_name(run: Run, ch: Check) -> None:
         return
     loose, shown_loose = await open_named("sETTINGS")
     await hub.act({"key": "home"})
+    # The launcher's state can arrive a moment after `key home` answers.
+    left = await hub.wait_screen(lambda h: h.pkg() != SETTINGS_PKG, 6)
     await hub.settle()
     unknown = await hub.act({"open_app": "No Such App 4711"})
     refused = Hub.err(unknown) == "bad_action" and isinstance(unknown[-1].get("candidates"), list)
+    await asyncio.sleep(1.5)
+    await hub.settle()
+    stayed = left and hub.pkg() != SETTINGS_PKG
     decide(
-        ch, shown_exact and shown_loose and refused and hub.pkg() != SETTINGS_PKG,
+        ch, shown_exact and shown_loose and refused and stayed,
         f"open_app “Settings” answered {Hub.err(exact)} and Settings {'opened' if shown_exact else 'did NOT open'}; "
         f"“sETTINGS” answered {Hub.err(loose)} and Settings {'opened' if shown_loose else 'did NOT open'}; "
         f"an unknown name answered {Hub.err(unknown)}"
-        + (f" with {len(unknown[-1]['candidates'])} candidate(s)" if refused else " WITHOUT a candidates list"),
+        + (f" with {len(unknown[-1]['candidates'])} candidate(s)" if refused else " WITHOUT a candidates list")
+        + ("" if stayed else f"; afterwards the screen was {run.where()}, not the home screen" if left else "; the home screen did not show after `key home`"),
     )
 
 

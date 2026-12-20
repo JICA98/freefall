@@ -138,11 +138,34 @@ Items 21 to 23 and 38 were written for the M1 pill. Read "pill" there as the com
 - A page that changes by itself (a counter every 250 ms and a box that scrolls itself, served by the test script and opened with `open_url` in the image's WebView browser, `org.chromium.webview_shell`): 43 state updates in 12 s, the agent stayed Running. A touch injected with `adb shell input tap` on that page then paused it, cause `touch`; `paused` reached the controller 56 ms after the adb command was started.
 - Not checked: Play Store home (the image has no Play Store), Chrome itself, and the 09 §5 item "within one frame": the watcher still judges a touch 40 ms after it arrives (item 21), which is two to three frames at 60 Hz.
 
+**Checks added for docs/08** (GitHub Actions run 50679975201, commit `deb71b4`, 2026-12-20, same emulator, 5 benchmark trials, label `device-test-ui`). Every check marked "must" passed, and so did these:
+
+- First run: a fresh install opened on the first-run cards, the script switched the service on through the system's accessibility settings, the cards came back to the front, and after Done the bar was there and an action ran.
+- The 12 controls of the M1 main screen are on the Developer screen.
+- The Quick Settings tile (clicked with `cmd statusbar click-tile`) expanded the bar; the app's log puts that 1 ms after the tile got the click. The time from a finger on the tile to the bar on the glass was not measured.
+- With the bar expanded, a reply on it and a note drawn, the state for Settings had 11 nodes and none of Freefall's own words.
+- Typing in the bar: a tap on the field brought up the keyboard, typing and a touch on the keyboard did not pause the agent, Send gave `user_text`.
+- A touch on the app under the bar paused the agent (20 ms after the adb command started while typing) and the app still got the tap.
+- `draw` with circle, arrow, note, pointer and path: all five got their X; the circle followed its row after a small scroll; the note's X gave `draw_closed` and did not pause; after Home, `draw_gone` came for the three drawings that had a target.
+- Stop from the bar, from the notification and from the tile each gave `stopped` by user, the session stayed, and Start ran the agent again.
+- Screen sizes with the UI in place: Settings home 263 estimated tokens, Settings search with the keyboard open 299.
+
+Two checks failed in that run, both because the test script looked at the screen too early, not because of the app (the app's log of the same run shows the right behaviour):
+
+- "The finger is drawn for … type": the script searched for a search bar before Settings was up, found the launcher's, and never got to type. The app drew the finger for tap, long press, swipe, scroll, back, home and open app in that check, and for `type` in two earlier checks of the same run.
+- "`open_app` with an app's name": the script read the package 230 ms before the launcher's state arrived after `key home`. Both names opened Settings and the unknown name was refused, as before.
+
+The script was changed after the run to wait for the screen in both places. That change has not run on this branch.
+
+The pictures in `docs/ui/` are from the same run.
+
+**Not checked for docs/08:** anything on a phone or on Android 16; the restricted-settings steps with a sideloaded APK (the emulator installs through adb, where the switch is not greyed out); voice (nothing is recorded, item 60); the review sheet for anything but a button called "Send"; the auto-resume countdown, the Deliberate and Fast speeds, accent colours and the other settings beyond being stored (unit tests only); TalkBack.
+
 **Still not verified:**
 
 - Any real phone, and any Samsung device (One UI). Android 15 and 16 (the spec targets 14–16; only 14 ran).
 - Latency on a phone, and remote mode over a LAN: in the run the controller was on the same machine as the emulator.
-- `open_url`, `swipe`, `long_press`, `highlight`, `say` and the local server on a device (unit tested or reviewed only).
+- `highlight` and the local server on a device (unit tested or reviewed only).
 - Chrome as the WebView page (the bench WebView was used).
 - Whether a full-screen non-touchable accessibility overlay marks touches as obscured for apps on API 28–30 (it is exempt as a trusted overlay from API 31).
 - The task-timing comparison with the 2026-12-19 baseline (docs/05, "secondary, manual").

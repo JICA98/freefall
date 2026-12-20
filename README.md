@@ -155,6 +155,8 @@ It reports only what it saw: a check it could not carry out is "unverified", and
 
 In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 15 billed runner minutes with 30 trials. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials), or **`device-test-ui`** (5 trials, and a tour of the UI in light and dark whose screenshots are printed into the job log); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
 
+The docs/08 UI ran there with `device-test-ui` (run 50679975201, commit `deb71b4`, 2026-12-20, 11 minutes): every "must" check passed, the UI checks are listed in [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md#what-ran-on-a-device-and-what-did-not), and the pictures in [`docs/ui/`](docs/ui/README.md) are from that run.
+
 ### Results of the emulator run (2026-12-20)
 
 GitHub Actions run 50586983599 on commit `782ab84`: AOSP emulator image "Android SDK built for x86_64", Android 14 / API 34, 1080x2400, on a hosted 2-core Linux runner with software graphics, system animations off. All on-device checks of `docs/06` passed. Benchmark, 30 trials per run, first trial discarded, no failed trials, median / p90 in ms from the device's own clock:
