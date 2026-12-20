@@ -88,14 +88,13 @@ class ActionDispatcher(private val h: Harness) {
     private fun now(): Long = SystemClock.elapsedRealtimeNanos()
 
     /**
-     * Opening an app, a URL or a system screen keeps changing windows for seconds. So can a
-     * tap: on the API 34 emulator the screen a tap opened reported itself 1.0 s later.
+     * How long after a device action accessibility events are taken for its own echo, not for
+     * the user. The spec's 300 ms was far too short on a real screen: on the API 34 emulator the
+     * screen a tap opened reported itself 1.0 s later, and search results scrolled 1.5 s after
+     * the text was typed. So every device action holds for the full cap. A real touch is not
+     * affected: the touch watcher sees it at once.
      */
-    private fun holdMsFor(action: Action): Long = when (action) {
-        is Action.OpenApp, is Action.OpenUrl, is Action.Tap, is Action.LongPress -> TouchArbiter.LAUNCH_HOLD_MS
-        is Action.Key -> if (action.key == KeyName.ENTER) TouchArbiter.HOLD_MS else TouchArbiter.LAUNCH_HOLD_MS
-        else -> TouchArbiter.HOLD_MS
-    }
+    private fun holdMsFor(@Suppress("UNUSED_PARAMETER") action: Action): Long = TouchArbiter.LAUNCH_HOLD_MS
 
     private fun stateError(): String? = when (h.arbiter.state) {
         AgentState.RUNNING -> null
