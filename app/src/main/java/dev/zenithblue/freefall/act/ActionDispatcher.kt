@@ -257,7 +257,10 @@ class ActionDispatcher(private val h: Harness) {
         }
     }
 
-    /** Marks the action in flight as one that injects touches, so the arbiter can mask them. */
+    /**
+     * Marks the action in flight as one the touch watcher will see (an injected gesture, or an
+     * accessibility click), so the arbiter can mask it.
+     */
     private fun gesture() {
         usedGesture = true
         h.arbiter.actionStarted(now(), true)
@@ -280,7 +283,14 @@ class ActionDispatcher(private val h: Harness) {
         val cy = r.exactCenterY()
         val actionId = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
         val clickable = climb(node) { if (long) it.isLongClickable else it.isClickable }
-        if (clickable != null && clickable.performAction(actionId)) return Outcome(null, cx, cy)
+        if (clickable != null) {
+            // For an accessibility click the system sends ACTION_OUTSIDE to every window above
+            // the target that watches outside touches (so popups can close). Our 1×1 touch
+            // watcher is such a window, so without this mask every click of ours would look
+            // like the user's finger. Seen on an API 34 emulator; see docs/DEVIATIONS.md.
+            gesture()
+            if (clickable.performAction(actionId)) return Outcome(null, cx, cy)
+        }
         if (r.isEmpty) return Outcome("not_actionable")
         gesture()
         return if (GestureHelper.tap(h.service, cx, cy, duration)) Outcome(null, cx, cy) else Outcome("gesture_cancelled")

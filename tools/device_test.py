@@ -350,11 +350,12 @@ def label(n: dict) -> str:
 
 
 def text_is(text: str) -> Callable[[dict], bool]:
-    return lambda n: n.get("t") == text
+    """Matches a node's text without regard to case: a Button with textAllCaps reports capitals."""
+    return lambda n: (n.get("t") or "").lower() == text.lower()
 
 
 def text_starts(prefix: str) -> Callable[[dict], bool]:
-    return lambda n: (n.get("t") or "").startswith(prefix)
+    return lambda n: (n.get("t") or "").lower().startswith(prefix.lower())
 
 
 # --------------------------------------------------------------------------- the run
@@ -557,13 +558,13 @@ def enable_from_app(adb: Adb) -> bool:
     """Turns the service on the way a person does: app button, system settings, Allow."""
     adb.shell(f"am start -n {PKG}/.ui.MainActivity")
     time.sleep(3)
-    if not ui_tap(adb, lambda n: n.get("text") == "Open accessibility settings", "the app's 'Open accessibility settings' button"):
+    if not ui_tap(adb, lambda n: n.get("text", "").lower() == "open accessibility settings", "the app's 'Open accessibility settings' button"):
         return False
     time.sleep(3)
-    if not ui_tap(adb, lambda n: n.get("text") == "Freefall agent", "'Freefall agent' in the accessibility settings"):
+    if not ui_tap(adb, lambda n: n.get("text", "").lower() == "freefall agent", "'Freefall agent' in the accessibility settings"):
         return False
     time.sleep(2.5)
-    if not ui_tap(adb, lambda n: n.get("text", "").startswith("Use Freefall agent") or n.get("class", "").endswith("Switch"), "the 'Use Freefall agent' switch"):
+    if not ui_tap(adb, lambda n: n.get("text", "").lower().startswith("use freefall agent") or n.get("class", "").endswith("Switch"), "the 'Use Freefall agent' switch"):
         return False
     time.sleep(2.5)
     if service_enabled(adb):
@@ -1090,40 +1091,59 @@ async def check_bench(run: Run, b1: Check, rest: Check, web: Check) -> None:
     )
 
 
-def press_volume_down_twice(adb: Adb, is_emulator: bool) -> str:
+def press_volume_down_twice(adb: Adb, logcat: Logcat, is_emulator: bool) -> str:
     """Two presses of the hardware volume-down key, 300 ms apart. Returns how it was done.
 
     Accessibility key filtering sees only keys that come from an input device, not keys injected
     with `adb shell input keyevent`. So the presses are written to the device's own key input
-    node (the adb shell user may do that), or sent through the emulator console.
+    node (the adb shell user may do that), or sent through the emulator console. After each way
+    the app's log shows whether the service saw the key.
     """
+    def seen(mark: int) -> bool:
+        time.sleep(1.2)
+        return any("key: KEYCODE_VOLUME_DOWN down" in line for line in logcat.lines[mark:])
+
     code, out = adb.shell("getevent -p", timeout=20)
-    device = None
-    current = None
-    for line in out.splitlines():
+    devices: list[tuple[str, str, bool]] = []
+    current, name, in_keys, has_key = None, "", False, False
+    for line in out.splitlines() + ["add device 0: end"]:
         m = re.match(r"add device \d+: (\S+)", line)
         if m:
-            current = m.group(1)
-            in_keys = False
+            if current:
+                devices.append((current, name, has_key))
+            current, name, in_keys, has_key = m.group(1), "", False, False
+        elif "name:" in line:
+            name = line.split("name:", 1)[1].strip().strip('"')
         elif "KEY (0001):" in line:
             in_keys = True
-            if re.search(r"\b0072\b", line.split(":", 1)[1]) and device is None:
-                device = current
+            has_key = has_key or re.search(r"\b0072\b", line.split(":", 1)[1]) is not None
         elif re.match(r"\s+[A-Z]+ \(", line):
             in_keys = False
-        elif current and in_keys and re.search(r"\b0072\b", line) and device is None:
-            device = current
-    if device:
+        elif in_keys and re.search(r"\b0072\b", line):
+            has_key = True
+    log(f"  input devices (name, has volume-down): {[(n, k) for _, n, k in devices] or out.strip()[:200]}")
+    tried = []
+    for device, name, has_key in devices:
+        if not has_key:
+            continue
+        mark = logcat.mark()
         press = f"sendevent {device} 1 114 1; sendevent {device} 0 0 0; sendevent {device} 1 114 0; sendevent {device} 0 0 0"
         code, out = adb.shell(f"{press}; sleep 0.3; {press}", timeout=20)
-        if code == 0 and "denied" not in out.lower():
-            return f"written to the key input device {device}"
+        tried.append(f"written to input device “{name}”")
+        if out.strip():
+            log(f"  sendevent on {device}: {out.strip()[:200]}")
+        if seen(mark):
+            return tried[-1]
     if is_emulator:
+        mark = logcat.mark()
         for _ in range(2):
-            adb.run("emu", "event", "send", "EV_KEY:KEY_VOLUMEDOWN:1", "EV_KEY:KEY_VOLUMEDOWN:0", timeout=20)
+            code, out = adb.run("emu", "event", "send", "EV_KEY:KEY_VOLUMEDOWN:1", "EV_KEY:KEY_VOLUMEDOWN:0", timeout=20)
             time.sleep(0.3)
-        return "sent through the emulator console"
-    return "no key input device was writable"
+        log(f"  emulator console answered: {out.strip()[:120]}")
+        tried.append("sent through the emulator console")
+        if seen(mark):
+            return tried[-1]
+    return "tried: " + ("; ".join(tried) if tried else "no key input device found")
 
 
 async def check_stop(run: Run, ch: Check, recover: Check) -> None:
@@ -1132,7 +1152,7 @@ async def check_stop(run: Run, ch: Check, recover: Check) -> None:
         decide(ch, False, "the agent could not be set to Running before the test")
         return
     since, lm = hub.mark(), logcat.mark()
-    how = await asyncio.to_thread(press_volume_down_twice, adb, run.is_emulator)
+    how = await asyncio.to_thread(press_volume_down_twice, adb, logcat, run.is_emulator)
     stopped = await hub.wait(lambda m: m.get("type") == "stopped", since, 8)
     keys_seen = len([line for line in logcat.lines[lm:] if "key: KEYCODE_VOLUME_DOWN down" in line])
     if stopped is None and keys_seen < 2:

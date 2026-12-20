@@ -39,6 +39,9 @@ class BenchActivity : Activity(), ReactBench.Ui {
     private lateinit var web: WebView
 
     private var savedDebounce = -1L
+
+    /** Text of the results view. Set as a whole: TextView.append would turn it into an editable field. */
+    private val results = StringBuilder()
     private var variant = "native"
 
     private val showTarget = Runnable {
@@ -143,6 +146,7 @@ class BenchActivity : Activity(), ReactBench.Ui {
         val run = ReactBench.Run("r${System.currentTimeMillis() / 1000}", variant, mode, trials, debounceMs)
         ReactBench.start(run, this)
         h.timeline.add("bench", "run ${run.id} started: $variant $mode debounce=${debounceMs}ms n=$trials")
+        results.setLength(0)
         tvResults.text = ""
         tvStatus.text = "Run ${run.id}: $variant, $mode, debounce $debounceMs ms, $trials trials. Hands off the screen."
         nativeStage.visibility = if (variant == "native") View.VISIBLE else View.GONE
@@ -192,7 +196,8 @@ class BenchActivity : Activity(), ReactBench.Ui {
         handler.post {
             handler.removeCallbacks(trialTimeout)
             val ms = if (row.ok) "${(row.tClicked - row.tVisible) / 1_000_000} ms" else "failed"
-            tvResults.append("trial ${row.trial}: $ms\n")
+            results.append("trial ${row.trial}: $ms\n")
+            tvResults.text = results.toString()
             if (done < total) handler.postDelayed(nextTrial, 300)
         }
     }
@@ -202,7 +207,8 @@ class BenchActivity : Activity(), ReactBench.Ui {
             restoreDebounce()
             val used = BenchStats.usable(rows)
             tvStatus.text = "Run ${run.id} finished. Rows are in logs/bench.csv (Export CSV)."
-            tvResults.append("\n" + BenchStats.format(BenchStats.derive(rows), used.size, rows.size))
+            results.append("\n").append(BenchStats.format(BenchStats.derive(rows), used.size, rows.size))
+            tvResults.text = results.toString()
         }
     }
 

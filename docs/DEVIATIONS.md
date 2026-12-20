@@ -30,7 +30,7 @@ Where the code differs from `03-m1-harness-spec.md` / `04-protocol.md`, and why.
 ## Touch arbiter
 
 19. **Own-action window (03 §7).** The spec hides events for `[t_exec_start, t_exec_end + 300 ms]`. A tap that opens a new screen, or `open_app`, produces WINDOW_STATE_CHANGED later than that, so the agent would pause itself after most actions. Now there are two masks:
-    - **touches** (the 1×1 watcher): only while one of our own gestures is in flight, plus 300 ms. `performAction` clicks inject no touch, so a real touch during them pauses at once.
+    - **touches** (the 1×1 watcher): while one of our own gestures or accessibility clicks is in flight, plus 300 ms. Accessibility clicks need the mask too: for `ACTION_CLICK` and `ACTION_LONG_CLICK` the system itself sends `ACTION_OUTSIDE` to every window above the target that watches outside touches (so that popups close), and the watcher is such a window. Without the mask every tap of the agent paused it (found on the API 34 emulator run).
     - **accessibility events**: from the start of a device action until 300 ms after the screen settles, but at least 1 s after the action (3 s for `open_app`, `open_url` and global keys), and at most 3 s.
     `wait`, `done` and `escalate` set no mask.
 20. **Event-based pause can be switched off** in the app ("Treat clicks, scrolls and screen changes as my activity"). On by default, as specified. Apps that scroll or change windows by themselves would otherwise keep the agent paused; with the switch off only real touches and hardware keys pause it.
