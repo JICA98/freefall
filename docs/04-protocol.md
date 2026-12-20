@@ -6,6 +6,7 @@ Transport: WebSocket, compact JSON, one message per frame. Every message has `v:
 ```json
 {"v":1,"type":"hello","device":"Pixel 8 / API 35","app":"0.1.0","w":1080,"h":2400,"token":"<from settings>"}
 ```
+`hello` also carries `"instructions":"…"` when the user wrote custom instructions in Settings (at most 2,000 characters); the key is left out when there are none.
 
 **Full state**
 ```json
@@ -51,6 +52,20 @@ If the controller misses a `base`, it sends `get_state` and the app replies with
 {"v":1,"type":"bench","run":"r1","variant":"native","trial":5,"t_visible_ns":0,"t_event_ns":0,"t_ready_ns":0,"t_recv_ns":0,"t_exec_end_ns":0,"t_clicked_ns":0}
 ```
 
+**From the command bar and the drawings** (docs/08)
+```json
+{"v":1,"type":"user_text","text":"put the legend on the right","t_ns":0}
+{"v":1,"type":"user_voice","state":"start","t_ns":0}
+{"v":1,"type":"draw_closed","did":"d1","by":"user"}
+{"v":1,"type":"draw_gone","did":"d1","why":"target_removed"}
+{"v":1,"type":"reset_memory"}
+```
+- `user_text`: the user typed this into the bar and pressed send. It is sent whatever the agent is doing, and it does not stop a task. A request from the user also sets a paused or stopped agent running again, so `resumed` may come just before it.
+- `user_voice`: the microphone button was switched on (`"start"`) or off (`"end"`). No audio is sent yet.
+- `draw_closed`: the user removed a drawing with its X. `by` is always `"user"`.
+- `draw_gone`: the app removed a drawing itself. `why` is `"target_removed"` (the element it was anchored to is no longer in a stable state) or `"expired"` (its `ms` ran out). A drawing removed with `clear` is not reported.
+- `reset_memory`: the user pressed "Reset memory" in Settings.
+
 ## Controller → app
 **Act** (1–3 actions recommended, max 8)
 ```json
@@ -87,4 +102,36 @@ This is also the **executor's output format** in later milestones, so keep the p
 {"v":1,"type":"stop"}
 {"v":1,"type":"bench_start","variant":"native","n":30,"mode":"remote"}
 ```
-`say` shows text in the status pill for 3 s (voice output comes later).
+`say` is the agent's reply on the command bar. It stays until the next `say` or until the user sends something. With `"stream":true` the text is appended to the reply that is there; without it (or with `false`) it replaces the reply. At most 600 characters are kept.
+
+**The command bar and the drawings** (docs/08)
+```json
+{"v":1,"type":"say","text":"Opening Display…","stream":false}
+{"v":1,"type":"status","text":"Step 2 of 4 · Display settings"}
+{"v":1,"type":"notice","text":"20% of this week's usage","ms":20000}
+{"v":1,"type":"draw","items":[
+  {"did":"d1","kind":"circle","target":"e9","label":"Tap here","ms":0},
+  {"did":"d2","kind":"arrow","from":{"x":500,"y":300},"target":"e14"},
+  {"did":"d3","kind":"note","at":{"x":120,"y":700},"text":"Dark theme lives under Display"},
+  {"did":"d4","kind":"pointer","target":"e22"},
+  {"did":"d5","kind":"path","pts":[[100,100],[140,120],[180,160]],"closed":false}
+]}
+{"v":1,"type":"clear","dids":["d1"]}
+{"v":1,"type":"clear"}
+```
+- `status`: the current step in plain words, for the bar's one status line (at most 80 characters shown). An empty text takes it away. Without a `status` the bar says what the finger is doing, or shows the last line of the reply.
+- `notice`: a short line on the bar that goes away after `ms` (1,000 to 60,000, default 20,000). It never stops or pauses anything.
+- `draw`: 1 to 20 items. `did` is the controller's name for a drawing (1 to 32 letters, digits, `_`, `.` or `-`); sending a `did` again replaces that drawing. Coordinates are 0–1000.
+
+| kind | takes | what it shows |
+|---|---|---|
+| `circle` | `target` or `at`, optional `label` | an outline a little larger than the element, with the label next to it |
+| `arrow` | `target` or `at`, optional `from` | a curved arrow from `from` to the edge of the element; without `from` it comes in from the emptier side |
+| `note` | `at` or `target`, `text` | a small card of at most three lines; anchored to an element it sits under it, or above it when there is no room |
+| `pointer` | `target` or `at` | the finger dot with a pulsing ring |
+| `path` | `pts` (2 to 200 points), optional `closed` | a freehand line |
+
+  `target` is an element id of a state. The drawing follows that element from state to state; when a stable state no longer has it, the drawing fades and the app sends `draw_gone`. `ms` hides a drawing after that many milliseconds (0 or absent: it stays). Every drawing has an X at its upper-left corner (an arrow has it at its tail); a tap on it sends `draw_closed`. A message with an item the app cannot read is answered with one `error` and nothing of it is drawn.
+- `clear`: removes the named drawings, or all of them without `dids`.
+
+Guide and do need no mode: a planner sends `draw` to show something and `act` to do it.

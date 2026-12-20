@@ -83,7 +83,7 @@ class BenchActivity : Activity(), ReactBench.Ui {
         }
         findViewById<Button>(R.id.btnBenchExport).setOnClickListener {
             val log = Harness.instance?.latencyLog ?: LatencyLog(this)
-            MainActivity.shareFiles(this, if (log.file.exists()) listOf(log.file) else emptyList())
+            DeveloperActivity.shareFiles(this, if (log.file.exists()) listOf(log.file) else emptyList())
         }
 
         web.settings.javaScriptEnabled = true

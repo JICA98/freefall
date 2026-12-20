@@ -49,6 +49,10 @@ import controller as c  # noqa: E402  (tools/controller.py: Link, Screen, bench 
 PKG = "dev.zenithblue.freefall"
 SERVICE = f"{PKG}/{PKG}.a11y.FreefallA11yService"
 SETTINGS_PKG = "com.android.settings"
+TILE = "dev.zenithblue.freefall/dev.zenithblue.freefall.ui.FreefallTileService"
+RECEIVER = "dev.zenithblue.freefall/dev.zenithblue.freefall.notify.SessionNotification\\$Receiver"
+# Where the screenshots for docs/ui go; set in main_async.
+SHOT_DIR: Path | None = None
 V = c.V
 
 PASS, FAIL, UNVERIFIED = "pass", "fail", "unverified"
@@ -446,20 +450,71 @@ class Run:
         log(f"  open_app {pkg}: now at {self.where()}")
         return hub.pkg() == pkg
 
-    async def goto_main(self) -> bool:
-        """The app's main screen in front (a launch may land on the bench screen)."""
+    def at(self) -> str:
+        """Which of the app's own screens is in front: onboarding, home, settings, developer, bench or other."""
+        hub = self.hub
+        if hub.pkg() != PKG:
+            return "other"
+        if hub.find(text_starts("B1 ")) is not None:
+            return "bench"
+        if hub.find(text_starts("Step ")) is not None:
+            return "onboarding"
+        if hub.find(text_is("Save and connect")) is not None or hub.find(text_is("Run benchmark")) is not None:
+            return "developer"
+        if hub.find(text_is("Connections")) is not None:
+            return "home"
+        if hub.find(text_is("Action speed")) is not None or hub.find(text_is("Custom instructions")) is not None:
+            return "settings"
+        return "app"
+
+    async def step(self, action: dict) -> None:
+        since = self.hub.mark()
+        await self.hub.act(action)
+        await self.hub.wait(lambda m: m.get("type") in ("state", "diff"), since, 2.5)
+        await self.hub.settle(quiet=0.8)
+
+    async def goto_home(self) -> bool:
+        """The app's home screen in front, finishing the first-run cards on the way if they are up."""
         hub = self.hub
         if not await self.open_app(PKG):
             return False
-        for _ in range(3):
-            if hub.find(text_starts("B1 ")) is None:
-                break
-            since = hub.mark()
-            await hub.act({"key": "back"})
-            await hub.wait(lambda m: m.get("type") in ("state", "diff"), since, 2.5)
-            await hub.settle(quiet=1.0)
-            log(f"  key back: now at {self.where()}")
-        return hub.pkg() == PKG and hub.find(text_starts("B1 ")) is None
+        for _ in range(10):
+            where = self.at()
+            if where == "home":
+                return True
+            if where == "onboarding":
+                button = None
+                for label in ("Done", "Next", "Skip", "Skip for now", "Get started"):
+                    button = hub.find(text_is(label))
+                    if button is not None:
+                        break
+                await self.step({"tap": button["id"]} if button else {"key": "back"})
+            else:
+                await self.step({"key": "back"})
+                if hub.pkg() != PKG and not await self.open_app(PKG):
+                    return False
+            log(f"  now at {self.at()} ({self.where()})")
+        return self.at() == "home"
+
+    async def goto_main(self) -> bool:
+        """The Developer screen in front: it holds everything the M1 main screen had."""
+        hub = self.hub
+        if not await self.open_app(PKG):
+            return False
+        for _ in range(8):
+            where = self.at()
+            if where == "developer":
+                return True
+            if where == "home":
+                button = hub.find(text_is("Developer"))
+                if button is None:
+                    log("  the home screen has no Developer button")
+                    return False
+                await self.step({"tap": button["id"]})
+            elif not await self.goto_home():
+                return False
+            log(f"  now at {self.at()} ({self.where()})")
+        return self.at() == "developer"
 
     async def goto_bench(self) -> bool:
         hub = self.hub
@@ -467,6 +522,8 @@ class Run:
             return False
         if hub.find(text_starts("B1 ")) is not None:
             return True
+        if not await self.goto_main():
+            return False
         button = await self.find_scrolling(text_is("Run benchmark"), what="Run benchmark")
         if button is None:
             return False
@@ -571,11 +628,32 @@ def set_service(adb: Adb, on: bool) -> None:
         adb.shell("settings put secure accessibility_enabled 1")
 
 
+ONBOARDING: dict[str, Any] = {"seen": False, "restricted_help": False, "texts": []}
+
+
 def enable_from_app(adb: Adb) -> bool:
-    """Turns the service on the way a person does: app button, system settings, Allow."""
+    """Turns the service on the way a new user does: the app's first-run cards, the system
+    settings, Allow. Notes in ONBOARDING what the cards showed."""
     # Started the way a launcher does it, so that a later open_app brings this same task back.
-    adb.shell(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.ui.MainActivity")
+    adb.shell(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/.ui.HomeActivity")
     time.sleep(3)
+    root = ui_dump(adb)
+    texts = [n.get("text", "") for n in root.iter("node")] if root is not None else []
+    ONBOARDING["seen"] = any(t.startswith("Step 1 of 4") for t in texts)
+    ONBOARDING["texts"] = [t for t in texts if t][:12]
+    if ONBOARDING["seen"]:
+        adb.screenshot(SHOT_DIR / "onboarding-1.png") if SHOT_DIR else None
+        if not ui_tap(adb, lambda n: n.get("text", "").lower() == "get started", "'Get started' on the first card"):
+            return False
+        time.sleep(2)
+        root = ui_dump(adb)
+        texts = [n.get("text", "") for n in root.iter("node")] if root is not None else []
+        ONBOARDING["restricted_help"] = any("greyed out" in t for t in texts)
+        adb.screenshot(SHOT_DIR / "onboarding-2.png") if SHOT_DIR else None
+    elif not ui_tap(adb, lambda n: n.get("text", "").lower() == "developer", "the 'Developer' button on the home screen"):
+        return False
+    else:
+        time.sleep(2)
     if not ui_tap(adb, lambda n: n.get("text", "").lower() == "open accessibility settings", "the app's 'Open accessibility settings' button"):
         return False
     time.sleep(3)
@@ -641,6 +719,9 @@ async def setup(run: Run, port: int, token: str) -> None:
         "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
         f'    <string name="controller_url">{url}</string>\n'
         f'    <string name="token">{token}</string>\n'
+        # The Developer screen holds the M1 controls the checks use. Onboarding is left undone:
+        # the run goes through its cards like a new user.
+        '    <boolean name="developer" value="true" />\n'
         "</map>\n"
     )
     code, out = adb.run(
@@ -679,14 +760,14 @@ async def check_service(run: Run, ch: Check, by_hand: Check) -> None:
         return
     pill = await run.logcat.wait(r"pill: Running", 0, 8)
     windows = adb.shell("dumpsys window windows")[1]
-    has_window = "Freefall status" in windows
+    has_window = "Freefall bar" in windows
     hello = hub.hello or {}
     await run.shot("pill-running")
     decide(
         ch, pill is not None and has_window,
-        f"service enabled {how}; hello from “{hello.get('device')}”; status pill window "
-        f"{'present' if has_window else 'MISSING'}, pill text "
-        f"{'“Running”' if pill else 'not seen in the log'}",
+        f"service enabled {how}; hello from “{hello.get('device')}”; the bar's window is "
+        f"{'present' if has_window else 'MISSING'} and "
+        f"{'reported itself as Running' if pill else 'did not report itself in the log'}",
     )
 
 
@@ -793,6 +874,686 @@ async def check_type(run: Run, ch: Check) -> None:
     await hub.settle()
 
 
+# --------------------------------------------------------------------------- the bar (docs/08)
+
+
+def parse_pill(line: str) -> dict:
+    """A `pill:` log line of a debug build -> {"words": [...], "boxes": {name: (l,t,r,b)}}.
+    The line reads: pill: Running expanded typing shield [panel] capsule [..] stop [..] field [..] …"""
+    head, _, _ = line.partition("[")
+    words = head.split("pill:", 1)[1].split() if "pill:" in head else []
+    boxes: dict[str, tuple[int, int, int, int]] = {}
+    first = re.search(r"pill:[^\[]*\[(\d+),(\d+),(\d+),(\d+)\]", line)
+    if first:
+        boxes["panel"] = tuple(int(g) for g in first.groups())  # type: ignore[assignment]
+    for name, a, b, c2, d in re.findall(r" (\w+) \[(\d+),(\d+),(\d+),(\d+)\]", line):
+        boxes[name] = (int(a), int(b), int(c2), int(d))
+    return {"words": words, "boxes": boxes, "line": line}
+
+
+def last_pill(run: Run, since: int = 0) -> dict | None:
+    m = run.logcat.find_last(r"pill: .*", since)
+    return parse_pill(m.group(0)) if m else None
+
+
+async def wait_pill(run: Run, want: Callable[[dict], bool], since: int, timeout: float) -> dict | None:
+    """Waits for the bar to report a layout that [want] accepts."""
+    deadline = time.monotonic() + timeout
+    while True:
+        p = last_pill(run, since)
+        if p is not None and want(p):
+            return p
+        if time.monotonic() >= deadline:
+            return None
+        await asyncio.sleep(0.1)
+
+
+async def tap_box(run: Run, box: tuple[int, int, int, int]) -> None:
+    await run.adb.ashell(f"input tap {(box[0] + box[2]) // 2} {(box[1] + box[3]) // 2}")
+
+
+async def bar(run: Run, expanded: bool | None = None) -> dict | None:
+    """The bar's current layout, after expanding or collapsing it when asked to."""
+    p = last_pill(run)
+    if p is None:
+        return None
+    if expanded is not None and ("expanded" in p["words"]) != expanded and "capsule" in p["boxes"]:
+        lm = run.logcat.mark()
+        c2 = p["boxes"]["capsule"]
+        # The left end of the capsule: its right end holds the stop square.
+        await run.adb.ashell(f"input tap {c2[0] + (c2[2] - c2[0]) // 4} {(c2[1] + c2[3]) // 2}")
+        p = await wait_pill(run, lambda q: ("expanded" in q["words"]) == expanded, lm, 4) or last_pill(run)
+        await asyncio.sleep(0.3)
+    return p
+
+
+async def quiet_resume(run: Run) -> bool:
+    """After a touch of the script's own: wait out the two quiet seconds, then run again."""
+    await asyncio.sleep(2.2)
+    return await run.hub.ensure_running()
+
+
+async def check_onboarding(run: Run, ch: Check) -> None:
+    """docs/08 §11: the first-run cards bring a fresh install to a working state."""
+    hub = run.hub
+    if run.args.no_ui_enable or not ONBOARDING["seen"]:
+        ch.status, ch.detail = UNVERIFIED, (
+            "the first-run cards were not used to switch the service on in this run"
+            + (f" (the app showed: {ONBOARDING['texts'][:6]})" if ONBOARDING["texts"] else "")
+        )
+        await run.goto_home()
+        return
+    await hub.ensure_running()
+    if not await run.open_app(PKG):
+        decide(ch, False, "could not bring the app back after switching the service on")
+        return
+    seen: list[str] = []
+    granted = ""
+    for _ in range(8):
+        if run.at() != "onboarding":
+            break
+        step = hub.find(text_starts("Step "))
+        seen.append(label(step) if step else "?")
+        if hub.find(lambda n: "The service is on" in label(n)) is not None:
+            granted = "the accessibility card showed the service as on"
+        await run.shot(f"onboarding-{label(step)[5:6] if step else 'x'}")
+        if SHOT_DIR:
+            await asyncio.to_thread(run.adb.screenshot, SHOT_DIR / f"onboarding-{label(step)[5:6] if step else 'x'}.png")
+        button = None
+        for name in ("Done", "Next", "Skip", "Skip for now"):
+            button = hub.find(text_is(name))
+            if button is not None:
+                break
+        if button is None:
+            break
+        await run.step({"tap": button["id"]})
+    await hub.settle()
+    home = run.at() == "home"
+    opened = await wait_pill(run, lambda p: "Running" in p["words"] and "expanded" in p["words"], 0, 4)
+    works = Hub.ok(await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5))
+    decide(
+        ch, home and works and bool(granted) and opened is not None,
+        f"a fresh install opened on the first-run cards; card 2 {'showed' if ONBOARDING['restricted_help'] else 'did NOT show'} "
+        f"the help for the greyed-out switch (restricted settings); after the service was switched on from there, {granted or 'the card did NOT show it as on'}; "
+        f"cards seen after that: {seen}; Done led to {'the home screen' if home else run.at()}, the bar "
+        f"{'opened' if opened else 'did NOT open'} and an action {'ran' if works else 'did NOT run'}",
+    )
+
+
+async def check_developer(run: Run, ch: Check) -> None:
+    """docs/08 §11: every control of the M1 main screen is on the Developer screen."""
+    hub = run.hub
+    await hub.ensure_running()
+    if not await run.goto_main():
+        decide(ch, False, f"could not reach the Developer screen (at {run.at()})")
+        return
+    wanted = [
+        "Open accessibility settings", "Save and connect", "Local server on 127.0.0.1:8765",
+        "Also treat clicks and scrolls that apps report as my activity", "Debounce", "Save denylist",
+        "Allow screen capture for this session", "Set to Running", "Stop agent", "Run benchmark", "Export logs",
+        "Last 20 timeline entries",
+    ]
+    found: set[str] = set()
+    for _ in range(6):
+        for n in hub.nodes():
+            for w2 in wanted:
+                if label(n).lower().startswith(w2.lower()):
+                    found.add(w2)
+        if len(found) == len(wanted):
+            break
+        await run.step({"scroll": {"dir": "down"}})
+    for _ in range(4):
+        await run.step({"scroll": {"dir": "up"}})
+    missing = [w2 for w2 in wanted if w2 not in found]
+    decide(ch, not missing, f"{len(found)} of {len(wanted)} controls of the M1 main screen are on the Developer screen" + (f"; missing: {missing}" if missing else ""))
+
+
+async def check_bar(run: Run, tile: Check, typing: Check, below: Check, hidden: Check) -> None:
+    """docs/08 §11: the tile opens the bar fast; typing in the bar never pauses the agent;
+    a touch on the app below always does, and the app still gets it."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    if not await run.open_app(SETTINGS_PKG):
+        decide(tile, False, "could not open Settings to have an app under the bar")
+        return
+    if await bar(run, expanded=False) is None:
+        decide(tile, False, "the bar never reported its layout in the log")
+        return
+
+    # -- the Quick Settings tile
+    code, out = await adb.ashell(f"cmd statusbar add-tile {TILE}")
+    await asyncio.sleep(1.0)
+    lm = logcat.mark()
+    code, out = await adb.ashell(f"cmd statusbar click-tile {TILE}")
+    hit = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 6)
+    await run.shot("bar-expanded")
+    if hit is None:
+        tile.status, tile.detail = UNVERIFIED, f"`cmd statusbar click-tile` did not reach the tile on this device ({out.strip()[:80] or 'no output'})"
+        await bar(run, expanded=True)
+    else:
+        ms = int(hit.group(1))
+        decide(tile, ms <= 300, f"a click on the Quick Settings tile (sent with `cmd statusbar click-tile`) expanded the bar {ms} ms after the tile got it (limit 300)")
+
+    # -- nothing of ours is in the state the model gets
+    await hub.send({"v": V, "type": "say", "text": "zebra-quartz reply on the bar"})
+    await hub.send({"v": V, "type": "draw", "items": [{"did": "hid", "kind": "note", "at": {"x": 60, "y": 820}, "text": "zebra-quartz note"}]})
+    await asyncio.sleep(1.0)
+    state = await fresh_state(hub)
+    labels = " | ".join(label(n) for n in (state or {}).get("nodes", []))
+    leaked = [w2 for w2 in ("zebra-quartz", "Ask Freefall", "Ready") if w2 in labels]
+    decide(
+        hidden, state is not None and not leaked and state.get("pkg") == SETTINGS_PKG,
+        f"with the bar expanded, a reply on it and a note drawn, the state for {(state or {}).get('pkg')} has "
+        f"{len((state or {}).get('nodes', []))} nodes and " + ("none of Freefall's own words" if not leaked else f"LEAKS {leaked}"),
+    )
+    await hub.send({"v": V, "type": "clear"})
+
+    # -- typing in the bar
+    p = await wait_pill(run, lambda q: "expanded" in q["words"] and "field" in q["boxes"], 0, 5)
+    if p is None:
+        decide(typing, False, "the expanded bar did not report a text field")
+        return
+    await hub.ensure_running()
+    lm = logcat.mark()
+    since = hub.mark()
+    await tap_box(run, p["boxes"]["field"])
+    shield = await wait_pill(run, lambda q: "shield" in q["words"], lm, 8)
+    if shield is None:
+        now = last_pill(run, lm)
+        typing.status, typing.detail = UNVERIFIED, (
+            "after a tap on the bar's field the on-screen keyboard did not come up for it on this device "
+            f"(bar: {' '.join(now['words']) if now else 'no report'})"
+        )
+        await bar(run, expanded=False)
+        return
+    await adb.ashell("input text 'dark%stheme'")
+    await asyncio.sleep(0.8)
+    await run.shot("bar-typing")
+    if SHOT_DIR:
+        await asyncio.to_thread(adb.screenshot, SHOT_DIR / "bar-typing.png")
+    # A touch on the keyboard is the user typing to us, not taking over.
+    panel = shield["boxes"]["panel"]
+    await adb.ashell(f"input tap {run.w // 2} {int(run.h * 0.86)}")
+    await asyncio.sleep(1.0)
+    paused_typing = [m for _, m in hub.msgs[since:] if m.get("type") == "paused"]
+    shield = last_pill(run, lm) or shield
+    if "send" in shield["boxes"]:
+        await tap_box(run, shield["boxes"]["send"])
+    sent = await hub.wait(lambda m: m.get("type") == "user_text", since, 5)
+    await asyncio.sleep(0.5)
+    paused_typing = [m for _, m in hub.msgs[since:] if m.get("type") == "paused"]
+    decide(
+        typing, sent is not None and str(sent.get("text", "")).startswith("dark theme") and not paused_typing,
+        "a tap on the bar's field brought up the keyboard for it; text typed there and a touch on the keyboard "
+        + ("did not pause the agent" if not paused_typing else f"PAUSED the agent ({len(paused_typing)} time(s))")
+        + "; Send gave "
+        + (f"`user_text` “{sent.get('text')}”" if sent else "NO `user_text`"),
+    )
+
+    # -- touching the app below, while typing
+    await hub.ensure_running()
+    p = await wait_pill(run, lambda q: "expanded" in q["words"] and "field" in q["boxes"] and "typing" not in q["words"], lm, 4)
+    if p is None:
+        decide(below, False, "the bar did not leave typing after Send")
+        return
+    lm2 = logcat.mark()
+    await tap_box(run, p["boxes"]["field"])
+    shield = await wait_pill(run, lambda q: "shield" in q["words"], lm2, 8)
+    row = hub.find(text_starts("Display")) or hub.find(lambda n: "c" in n.get("f", "") and n["b"][1] > 300 and n["b"][3] < 560)
+    typed_pause = None
+    opened = False
+    if shield is not None and row is not None:
+        since = hub.mark()
+        t0 = time.monotonic()
+        x, y = run.px(row)
+        await adb.ashell(f"input tap {x} {y}")
+        typed_pause = await hub.wait_timed(lambda m: m.get("type") == "paused", since, 4)
+        left = await wait_pill(run, lambda q: "typing" not in q["words"], lm2, 4)
+        # The tap is handed on to the app once the bar's window is small again.
+        opened = await hub.wait_screen(lambda h2: h2.find(lambda n: any(w2 in label(n) for w2 in ("Brightness", "Dark theme", "Screen timeout"))) is not None, 5)
+        detail_typing = (
+            f"while typing, a touch on “{label(row)[:20]}” under the bar "
+            + (f"paused the agent {(typed_pause[0] - t0) * 1000:.0f} ms after the adb command started" if typed_pause else "did NOT pause the agent")
+            + (", the bar left typing" if left else ", the bar did NOT leave typing")
+            + (", and the app got the tap (the row opened)" if opened else ", and the app did not react to that tap")
+        )
+    else:
+        detail_typing = "the keyboard did not come up a second time, so the touch while typing was not tried"
+    await quiet_resume(run)
+    await hub.act({"key": "back"}) if opened else None
+    await hub.settle()
+
+    # -- touching the app below, bar expanded but not typing
+    await bar(run, expanded=True)
+    await hub.ensure_running()
+    row = await run.find_scrolling(text_starts("Display"), what="Display row")
+    if row is None:
+        decide(below, False, detail_typing + "; no row to touch for the second part")
+        return
+    since = hub.mark()
+    x, y = run.px(row)
+    await adb.ashell(f"input tap {x} {y}")
+    paused = await hub.wait(lambda m: m.get("type") == "paused", since, 4)
+    reacted = await hub.wait_screen(lambda h2: h2.find(lambda n: any(w2 in label(n) for w2 in ("Brightness", "Dark theme", "Screen timeout"))) is not None, 6)
+    await run.shot("bar-paused")
+    decide(
+        below, paused is not None and reacted and (typed_pause is not None or shield is None),
+        detail_typing + "; with the bar open and not typing, a touch on a row under it "
+        + ("paused the agent" if paused else "did NOT pause the agent") + " and the app "
+        + ("opened that row" if reacted else "did NOT react"),
+    )
+    await quiet_resume(run)
+    await hub.act({"key": "back"})
+    await bar(run, expanded=False)
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+
+async def check_finger(run: Run, ch: Check) -> None:
+    """docs/08 §11: the finger shows for tap, long press, swipe, scroll, type, back and home."""
+    hub, logcat = run.hub, run.logcat
+    await run.adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    lm = logcat.mark()
+    done: dict[str, str] = {}
+
+    async def do(name: str, action: dict, shot: bool = False) -> None:
+        await hub.ensure_running()
+        results = await hub.act(action)
+        done[name] = Hub.err(results)
+        await hub.settle()
+
+    await do("open_app", {"open_app": SETTINGS_PKG}, shot=True)
+    row = await run.find_scrolling(text_starts("Display"), what="Display row")
+    await do("scroll", {"scroll": {"dir": "down"}})
+    await do("swipe", {"swipe": {"x1": 500, "y1": 400, "x2": 500, "y2": 700, "ms": 300}}, shot=True)
+    await hub.act({"scroll": {"dir": "up"}})
+    await hub.settle()
+    row = hub.find(text_starts("Display")) or row
+    if row is not None:
+        await do("long_press", {"long_press": row["id"]}, shot=True)
+        row = hub.find(text_starts("Display")) or row
+        await do("tap", {"tap": row["id"]}, shot=True)
+        await do("back", {"key": "back"}, shot=True)
+
+    def is_search(n: dict) -> bool:
+        return "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search")
+
+    search = await run.find_scrolling(is_search, direction="up", scrolls=3, what="search bar")
+    if search is not None:
+        await hub.act({"tap": search["id"]})
+        await hub.wait_screen(lambda h2: h2.find(lambda n: "e" in n.get("f", "")) is not None, 8)
+        await hub.settle()
+        field = hub.find(lambda n: "e" in n.get("f", ""))
+        if field is not None:
+            await do("type", {"type": {"id": field["id"], "text": "wifi"}}, shot=True)
+        await hub.act({"key": "back"})
+        await hub.act({"key": "back"})
+    await do("home", {"key": "home"}, shot=True)
+    await asyncio.sleep(0.5)
+    shown = {m.group(1) for m in (re.search(r"finger: \w+ for (\w+), speed (\w+)", line) for line in logcat.lines[lm:]) if m}
+    speeds = {m.group(2) for m in (re.search(r"finger: \w+ for (\w+), speed (\w+)", line) for line in logcat.lines[lm:]) if m}
+    need = {"tap", "long_press", "swipe", "scroll", "type", "key", "open_app"}
+    missing = sorted(need - shown)
+    failed = {k: v for k, v in done.items() if v != "ok"}
+    decide(
+        ch, not missing and not failed,
+        f"the app drew the finger for {sorted(shown)} at speed {sorted(speeds)}"
+        + (f"; NOT for {missing}" if missing else "")
+        + (f"; actions that did not run: {failed}" if failed else "; every action ran")
+        + " (what it looks like is in the screenshots; the log only says that it was drawn)",
+    )
+
+
+async def check_draw(run: Run, ch: Check) -> None:
+    """docs/08 §11: the five kinds of drawing, following a target, draw_gone and the X."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    if not await run.open_app(SETTINGS_PKG):
+        decide(ch, False, "could not open Settings")
+        return
+    rows = [n for n in hub.nodes() if "c" in n.get("f", "") and "e" not in n.get("f", "") and 250 < n["b"][1] < 800 and label(n)]
+    if len(rows) < 3:
+        decide(ch, False, f"Settings shows only {len(rows)} rows to draw on")
+        return
+    a, b2, c3 = rows[1], rows[2], rows[-1]
+    lm = logcat.mark()
+    since = hub.mark()
+    await hub.send({"v": V, "type": "draw", "items": [
+        {"did": "d1", "kind": "circle", "target": a["id"], "label": "Tap here", "ms": 0},
+        {"did": "d2", "kind": "arrow", "from": {"x": 500, "y": 300}, "target": b2["id"]},
+        {"did": "d3", "kind": "note", "at": {"x": 120, "y": 860}, "text": "Dark theme lives under Display"},
+        {"did": "d4", "kind": "pointer", "target": c3["id"]},
+        {"did": "d5", "kind": "path", "pts": [[700, 180], [760, 150], [820, 190], [880, 160]], "closed": False},
+    ]})
+    boxes: dict[str, tuple[int, int, int, int]] = {}
+    for did in ("d1", "d2", "d3", "d4", "d5"):
+        m = await logcat.wait(rf"draw-x: {did} \[(\d+),(\d+),(\d+),(\d+)\]", lm, 4)
+        if m:
+            boxes[did] = tuple(int(g) for g in m.groups())  # type: ignore[assignment]
+    await asyncio.sleep(0.5)
+    await run.shot("drawings")
+    if SHOT_DIR:
+        await asyncio.to_thread(adb.screenshot, SHOT_DIR / "drawings.png")
+    error = next((m for _, m in hub.msgs[since:] if m.get("type") == "error"), None)
+
+    # It follows its element: a small scroll moves the circle's X with the row.
+    lm2 = logcat.mark()
+    await hub.act({"swipe": {"x1": 500, "y1": 600, "x2": 500, "y2": 520, "ms": 300}})
+    await hub.settle()
+    moved = await logcat.wait(r"draw-x: d1 \[(\d+),(\d+),(\d+),(\d+)\]", lm2, 3)
+    follows = moved is not None and "d1" in boxes and int(moved.group(2)) != boxes["d1"][1]
+    gone_early = [m for _, m in hub.msgs[since:] if m.get("type") == "draw_gone"]
+
+    # The X closes the note and is not a takeover.
+    since2 = hub.mark()
+    closed = None
+    if "d3" in boxes:
+        await tap_box(run, boxes["d3"])
+        closed = await hub.wait(lambda m: m.get("type") == "draw_closed" and m.get("did") == "d3", since2, 4)
+    await asyncio.sleep(0.6)
+    paused = [m for _, m in hub.msgs[since2:] if m.get("type") == "paused"]
+
+    # The target goes away: the drawing fades and the controller is told.
+    since3 = hub.mark()
+    await hub.ensure_running()
+    await hub.act({"key": "home"})
+    gone = await hub.wait(lambda m: m.get("type") == "draw_gone" and m.get("did") == "d1", since3, 6)
+    await hub.settle()
+    gone_all = sorted({m.get("did") for _, m in hub.msgs[since3:] if m.get("type") == "draw_gone"})
+    await hub.send({"v": V, "type": "clear"})
+    decide(
+        ch, len(boxes) == 5 and error is None and follows and closed is not None and not paused and gone is not None,
+        f"`draw` with circle, arrow, note, pointer and path: {len(boxes)} of 5 drawings got their X button"
+        + (f" (the app answered: {error.get('reason')})" if error else "")
+        + f"; after a small scroll the circle's X {'moved with its row' if follows else 'did NOT move'}"
+        + (f" (draw_gone already sent for {[m.get('did') for m in gone_early]})" if gone_early and not follows else "")
+        + f"; a tap on the note's X gave {'`draw_closed` by ' + str(closed.get('by')) if closed else 'NO `draw_closed`'}"
+        + (" and did not pause the agent" if not paused else " and PAUSED the agent")
+        + f"; after going home, `draw_gone` came for {gone_all or 'nothing'}"
+        + (f" (why: {gone.get('why')})" if gone else ""),
+    )
+
+
+async def check_stops(run: Run, ch: Check) -> None:
+    """docs/08 §11: Stop from the bar, the notification and the tile gives `stopped`; the session stays open."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    results: dict[str, str] = {}
+
+    async def start_again() -> bool:
+        p = await wait_pill(run, lambda q: "Stopped" in q["words"] and "start" in q["boxes"], 0, 4)
+        if p is None:
+            return False
+        since = hub.mark()
+        await tap_box(run, p["boxes"]["start"])
+        return await hub.wait(lambda m: m.get("type") == "resumed", since, 5) is not None
+
+    async def stopped_and_open(since: int) -> str:
+        m = await hub.wait(lambda m: m.get("type") == "stopped", since, 5)
+        if m is None:
+            return "NO `stopped`"
+        after = await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5)
+        still = Hub.err(after) == "stopped" and hub.link is not None
+        bar_there = await wait_pill(run, lambda q: "Stopped" in q["words"], 0, 3) is not None
+        return f"`stopped` by {m.get('by')}" + ("" if still and bar_there else " but the session did NOT stay open")
+
+    await hub.ensure_running()
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+    # 1. The stop square on the bar.
+    await bar(run, expanded=False)
+    p = await wait_pill(run, lambda q: "Running" in q["words"] and "stop" in q["boxes"], 0, 4)
+    if p is None:
+        results["bar"] = "the running bar reported no stop square"
+    else:
+        since = hub.mark()
+        await tap_box(run, p["boxes"]["stop"])
+        results["bar"] = await stopped_and_open(since)
+        await run.shot("bar-stopped")
+        if SHOT_DIR:
+            await asyncio.to_thread(adb.screenshot, SHOT_DIR / "bar-stopped.png")
+        await start_again()
+
+    # 2. The Stop action of the notification. Its receiver is not exported, so only root can
+    #    send its broadcast; a person taps the button in the shade instead.
+    await hub.ensure_running()
+    shade = adb.shell("dumpsys notification --noredact", timeout=30)[1]
+    ours = [blk for blk in shade.split("NotificationRecord(") if f"pkg={PKG}" in blk and "channel=session" in blk.replace("channelId=", "channel=")]
+    has_actions = any("Stop" in blk and "Close" in blk for blk in ours)
+    since = hub.mark()
+    code, out = await adb.ashell(f"su 0 am broadcast -a dev.zenithblue.freefall.STOP -n {RECEIVER}")
+    if "Broadcast completed" in out:
+        results["notification"] = await stopped_and_open(since)
+        await start_again()
+    else:
+        results["notification"] = f"not tried: no root on this device to press it ({out.strip()[:50]})"
+    results["notification"] += "; the session's notification " + ("is posted with the actions Stop and Close" if has_actions else ("is posted" if ours else "was NOT found in dumpsys"))
+
+    # 3. The tile: a tap opens the bar, a tap while it is open and the agent runs is Stop.
+    await hub.ensure_running()
+    await bar(run, expanded=False)
+    lm = logcat.mark()
+    await adb.ashell(f"cmd statusbar click-tile {TILE}")
+    opened = await logcat.wait(r"bar: expanded (-?\d+) ms after the tile", lm, 5)
+    if opened is None:
+        results["tile"] = "not tried: the tile could not be clicked from adb on this device"
+    else:
+        await asyncio.sleep(0.5)
+        since = hub.mark()
+        await adb.ashell(f"cmd statusbar click-tile {TILE}")
+        results["tile"] = await stopped_and_open(since)
+        await start_again()
+    await hub.ensure_running()
+    await bar(run, expanded=False)
+    good = [k for k, v in results.items() if v.startswith("`stopped` by user") and "did NOT" not in v]
+    bad = [k for k, v in results.items() if "NO `stopped`" in v or "did NOT stay" in v or "reported no" in v]
+    if bad or not good:
+        decide(ch, False, "; ".join(f"{k}: {v}" for k, v in results.items()))
+    elif len(good) == 3:
+        decide(ch, True, "; ".join(f"{k}: {v}" for k, v in results.items()) + "; after each one Start on the bar set the agent running again")
+    else:
+        ch.status, ch.detail = UNVERIFIED, "; ".join(f"{k}: {v}" for k, v in results.items())
+
+
+async def ui_tour(run: Run, mode: str) -> None:
+    """Screenshots of the app's screens and of every state of the bar, for docs/ui (docs/08 §11)."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    if SHOT_DIR is None:
+        return
+    n = 0
+
+    async def shot(name: str, wait: float = 0.5) -> None:
+        nonlocal n
+        n += 1
+        await asyncio.sleep(wait)
+        await asyncio.to_thread(adb.screenshot, SHOT_DIR / f"{mode}-{n:02d}-{name}.png")
+
+    await hub.ensure_running()
+    await bar(run, expanded=False)
+    # -- the app's own screens
+    if await run.goto_home():
+        await shot("home")
+        button = hub.find(text_is("Settings"))
+        if button is not None:
+            await run.step({"tap": button["id"]})
+            await shot("settings")
+            await run.step({"scroll": {"dir": "down"}})
+            await shot("settings-2")
+            await run.step({"scroll": {"dir": "down"}})
+            await shot("settings-3")
+            await run.step({"key": "back"})
+        button = hub.find(text_is("Developer"))
+        if button is not None:
+            await run.step({"tap": button["id"]})
+            await shot("developer")
+            await run.step({"key": "back"})
+        button = hub.find(text_is("Setup"))
+        if button is not None:
+            await run.step({"tap": button["id"]})
+            for card in range(1, 5):
+                await shot(f"onboarding-{card}")
+                nxt = None
+                for name in ("Next", "Skip", "Skip for now", "Get started"):
+                    nxt = hub.find(text_is(name))
+                    if nxt is not None:
+                        break
+                if card == 4 or nxt is None:
+                    break
+                await run.step({"tap": nxt["id"]})
+            for _ in range(5):
+                if run.at() != "onboarding":
+                    break
+                back = hub.find(text_is("Back"))
+                await run.step({"tap": back["id"]} if back else {"key": "back"})
+            if run.at() == "onboarding":
+                await run.step({"key": "back"})
+
+    # -- the bar over an app
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    await run.open_app(SETTINGS_PKG)
+    await hub.send({"v": V, "type": "clear"})
+    await bar(run, expanded=False)
+    await shot("bar-collapsed")
+    await bar(run, expanded=True)
+    await hub.send({"v": V, "type": "status", "text": "Step 2 of 4 · Display settings"})
+    await hub.send({"v": V, "type": "say", "text": "Dark theme is under Display. "})
+    await hub.send({"v": V, "type": "say", "text": "I can turn it on for you, or point at the switch so you can do it yourself.", "stream": True})
+    await shot("bar-expanded-reply")
+    await hub.send({"v": V, "type": "notice", "text": "20% of this week's usage", "ms": 6000})
+    await shot("bar-notice")
+    p = await wait_pill(run, lambda q: "mic" in q["boxes"], 0, 3)
+    if p is not None:
+        await tap_box(run, p["boxes"]["mic"])
+        await shot("bar-listening", 0.8)
+        await tap_box(run, p["boxes"]["mic"])
+    p = last_pill(run)
+    if p is not None and "capsule" in p["boxes"]:
+        c2 = p["boxes"]["capsule"]
+        x, y = c2[0] + (c2[2] - c2[0]) // 4, (c2[1] + c2[3]) // 2
+        await adb.ashell(f"input swipe {x} {y} {x} {y} 800")
+        await shot("bar-menu")
+    await quiet_resume(run)
+    # The finger. CI runs with animations switched off; they are slowed down here instead, so
+    # that a screenshot, which takes a while, catches each effect in the middle.
+    scale = adb.shell("settings get global animator_duration_scale")[1].strip() or "1"
+    await adb.ashell("settings put global animator_duration_scale 4")
+    await asyncio.sleep(1.0)
+    await hub.send({"v": V, "type": "status", "text": ""})
+    await bar(run, expanded=False)
+
+    async def acting(name: str, *actions: dict, wait: float = 0.2) -> None:
+        await hub.ensure_running()
+        aid = hub.ids.aid()
+        await hub.send({"v": V, "type": "act", "aid": aid, "actions": list(actions)})
+        await shot(name, wait)
+        await asyncio.sleep(2.5)
+        await hub.settle()
+
+    row = hub.find(text_starts("Display"))
+    if row is not None:
+        await acting("finger-long-press", {"long_press": row["id"]}, wait=0.5)
+        row = hub.find(text_starts("Display")) or row
+        await acting("finger-tap", {"tap": row["id"]})
+        await acting("finger-back", {"key": "back"})
+    await acting("finger-swipe", {"swipe": {"x1": 500, "y1": 700, "x2": 500, "y2": 400, "ms": 400}}, wait=0.4)
+    await hub.act({"scroll": {"dir": "up"}})
+    await hub.settle()
+    search = hub.find(lambda nd: "search" in (nd.get("rid") or "").lower() or label(nd).lower().startswith("search"))
+    if search is not None:
+        await hub.act({"tap": search["id"]})
+        await hub.wait_screen(lambda h2: h2.find(lambda nd: "e" in nd.get("f", "")) is not None, 8)
+        await hub.settle()
+        field = hub.find(lambda nd: "e" in nd.get("f", ""))
+        if field is not None:
+            await acting("finger-type", {"type": {"id": field["id"], "text": "wifi"}}, wait=0.4)
+        await hub.act({"key": "back"})
+        await hub.act({"key": "back"})
+    await acting("finger-home", {"key": "home"})
+    await acting("finger-open-app", {"open_app": "Settings"}, wait=0.5)
+    await adb.ashell(f"settings put global animator_duration_scale {scale}")
+    await asyncio.sleep(1.0)
+    # Drawings.
+    await hub.ensure_running()
+    await bar(run, expanded=False)
+    await hub.settle()
+    rows = [nd for nd in hub.nodes() if "c" in nd.get("f", "") and "e" not in nd.get("f", "") and 250 < nd["b"][1] < 800 and label(nd)]
+    if len(rows) >= 3:
+        await hub.send({"v": V, "type": "say", "text": "Here is where dark theme lives."})
+        await hub.send({"v": V, "type": "draw", "items": [
+            {"did": "t1", "kind": "circle", "target": rows[1]["id"], "label": "Tap here"},
+            {"did": "t2", "kind": "arrow", "from": {"x": 520, "y": 300}, "target": rows[2]["id"]},
+            {"did": "t3", "kind": "note", "at": {"x": 120, "y": 860}, "text": "Dark theme lives under Display"},
+            {"did": "t4", "kind": "pointer", "target": rows[-1]["id"]},
+            {"did": "t5", "kind": "path", "pts": [[700, 180], [760, 150], [820, 190], [880, 160]], "closed": False},
+        ]})
+        await shot("drawings", 1.0)
+        await hub.send({"v": V, "type": "clear"})
+    # Paused and stopped.
+    await adb.ashell(f"input tap {run.w // 2} {int(run.h * 0.93)}")
+    await shot("bar-paused", 0.8)
+    await quiet_resume(run)
+    p = await wait_pill(run, lambda q: "Running" in q["words"] and "stop" in q["boxes"], 0, 4)
+    if p is not None:
+        await tap_box(run, p["boxes"]["stop"])
+        await shot("bar-stopped", 0.8)
+        q = await wait_pill(run, lambda q2: "Stopped" in q2["words"] and "start" in q2["boxes"], 0, 4)
+        if q is not None:
+            await tap_box(run, q["boxes"]["start"])
+    await hub.ensure_running()
+    # The notification and the tile.
+    await adb.ashell("cmd statusbar expand-notifications")
+    await shot("notification", 1.5)
+    await adb.ashell("cmd statusbar expand-settings")
+    await shot("quick-settings", 1.5)
+    await adb.ashell("cmd statusbar collapse")
+    await asyncio.sleep(1.0)
+    # The review sheet.
+    await hub.ensure_running()
+    if await run.goto_bench():
+        send = await run.find_scrolling(text_is("Send"))
+        if send is not None:
+            lm = logcat.mark()
+            aid = hub.ids.aid()
+            await hub.send({"v": V, "type": "act", "aid": aid, "seq": hub.screen.seq, "actions": [{"tap": send["id"]}]})
+            await logcat.wait(r"sheet: cancel, allow", lm, 3)
+            await shot("review-sheet", 0.4)
+            await asyncio.sleep(3.2)
+    await hub.ensure_running()
+    await hub.act({"key": "back"})
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+
+def print_shots(directory: Path, width: int = 432) -> None:
+    """Prints the screenshots for docs/ui into the log, scaled down, one block each."""
+    try:
+        from PIL import Image  # noqa: PLC0415
+    except ImportError:
+        log("Pillow is not installed, so the screenshots stay in the output folder and are not printed.")
+        return
+    import io  # noqa: PLC0415
+
+    for path in sorted(directory.glob("*.png")):
+        try:
+            img = Image.open(path).convert("RGB")
+            img = img.resize((width, max(1, img.height * width // img.width)), Image.LANCZOS)
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=78, optimize=True)
+            print_block(f"SHOT {path.stem}", buf.getvalue(), compress=False)
+        except Exception as e:  # noqa: BLE001
+            log(f"could not print {path.name}: {e}")
+
+
+async def adb_night(run: Run, on: bool) -> None:
+    await run.adb.ashell(f"cmd uimode night {'yes' if on else 'no'}")
+    await asyncio.sleep(3.0)
+    await run.hub.ensure_running()
+
+
 async def fresh_state(hub: Hub) -> dict | None:
     """Asks for a full state and returns that message (a diff carries no `ime` or `trunc`)."""
     since = hub.mark()
@@ -800,10 +1561,10 @@ async def fresh_state(hub: Hub) -> dict | None:
     return await hub.wait(lambda m: m.get("type") == "state", since, 5)
 
 
-def print_block(name: str, data: bytes) -> None:
-    """Prints a file into the log as gzip + base64: CI artifacts cannot be fetched from everywhere."""
-    text = base64.b64encode(gzip.compress(data, 9)).decode()
-    log(f"-----BEGIN {name} (gzip, base64)-----")
+def print_block(name: str, data: bytes, compress: bool = True) -> None:
+    """Prints a file into the log as base64 (gzipped unless it is an image): CI artifacts cannot be fetched from everywhere."""
+    text = base64.b64encode(gzip.compress(data, 9) if compress else data).decode()
+    log(f"-----BEGIN {name} ({'gzip, ' if compress else ''}base64)-----")
     for i in range(0, len(text), 100):
         log(text[i:i + 100])
     log(f"-----END {name}-----")
@@ -1559,33 +2320,19 @@ f"two volume-down key presses ({how}) → {'`stopped` by ' + str(stopped.get('by
     if stopped is None:
         recover.detail = "not tried: the stop itself did not work"
         return
-    # Getting out of Stopped is the user's call: tap the pill, then "Set to Running" in the app.
-    if pill is None:
-        recover.detail = "the pill's position was not logged, so it could not be tapped"
-        return
-    x1, y1, x2, y2 = (int(pill.group(i)) for i in range(1, 5))
-    await adb.ashell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
-    await hub.wait_screen(lambda h: h.pkg() == PKG, 6)
-    button = None
-    for _ in range(5):
-        await hub.send({"v": V, "type": "get_state"})
-        await hub.settle(timeout=4)
-        button = hub.find(text_is("Set to Running"))
-        if button is not None:
-            break
-        await adb.ashell(f"input swipe {run.w // 2} {int(run.h * 0.7)} {run.w // 2} {int(run.h * 0.35)} 300")
-        await asyncio.sleep(1.0)
-    if button is None:
-        decide(recover, False, f"tapping the pill did not bring up the app's “Set to Running” button (screen: {hub.pkg()})")
+    # Getting out of Stopped is the user's call: the Start button that the stopped bar shows.
+    bar = await wait_pill(run, lambda p: "Stopped" in p["words"] and "start" in p["boxes"], lm, 4)
+    if bar is None:
+        recover.detail = "the stopped bar did not report a Start button, so it could not be tapped"
         return
     since = hub.mark()
-    x, y = run.px(button)
-    await adb.ashell(f"input tap {x} {y}")
+    await tap_box(run, bar["boxes"]["start"])
     resumed = await hub.wait(lambda m: m.get("type") == "resumed", since, 6)
+    still = await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5)
     decide(
-        recover, resumed is not None,
-        "a tap on the Stopped pill opened the app, and its “Set to Running” button "
-        + ("set the agent running again" if resumed else "did NOT resume the agent"),
+        recover, resumed is not None and Hub.ok(still),
+        "a tap on Start on the stopped bar "
+        + ("set the agent running again, and the next action ran" if resumed and Hub.ok(still) else f"did NOT resume the agent (next action: {Hub.err(still)})"),
     )
 
 
@@ -1662,11 +2409,24 @@ async def main_async(args: argparse.Namespace) -> int:
         return 2
     run = Run(args)
     run.out.mkdir(parents=True, exist_ok=True)
+    global SHOT_DIR
+    if args.ui_shots:
+        SHOT_DIR = run.out / "ui"
+        SHOT_DIR.mkdir(parents=True, exist_ok=True)
     token = secrets.token_hex(8)
     run.hub = Hub(token, str(run.out / "controller.jsonl"))
 
-    service = run.add("service", "Service enabled; overlay pill shows “Running”", True)
+    service = run.add("service", "Service enabled; the bar shows it is running", True)
     by_hand = run.add("enable-ui", "(extra) Service switched on from the app's button, as a person does", False)
+    onboard = run.add("onboarding", "(08 §11) First-run cards take a fresh install to a working state", False)
+    developer = run.add("developer", "(08 §11) Debug controls are on the Developer screen, nothing removed", False)
+    tile = run.add("tile", "(08 §11) The Quick Settings tile opens the bar within 300 ms", False)
+    bar_typing = run.add("bar-typing", "(08 §11) Typing in the bar shows the keyboard, sends `user_text` and never pauses the agent", False)
+    bar_below = run.add("bar-below", "(08 §11) A touch on the app under the bar pauses the agent and still reaches the app", False)
+    hidden = run.add("overlay-hidden", "(08 §9) The bar and the drawings are not in the state the model gets", False)
+    finger = run.add("finger", "(08 §11) The finger is drawn for tap, long press, swipe, scroll, type, back and home", False)
+    drawings = run.add("draw", "(08 §11) `draw` renders five kinds, follows its target, sends `draw_gone` and `draw_closed`", False)
+    stops = run.add("stops", "(08 §11) Stop from the bar, the notification and the tile gives `stopped`; the session stays open", False)
     pushed = run.add("state", "Open Settings → the app pushes a `state` within ~1 s without being asked", True)
     tapped = run.add("tap", "`tap` on “Display” (by id) opens it", True)
     ids = run.add("ids", "Ids for unchanged rows stay the same after `key back`", True)
@@ -1682,7 +2442,7 @@ async def main_async(args: argparse.Namespace) -> int:
     frame = run.add("frame", "`get_frame` returns a JPEG after MediaProjection consent", False)
     web = run.add("webview", "Works with a WebView page: nodes from web content appear in the state", False)
     stop = run.add("stop", "Volume-down twice → `stopped`", True)
-    recover = run.add("recover", "(extra) From Stopped, the pill opens the app and “Set to Running” resumes", False)
+    recover = run.add("recover", "(extra) From Stopped, the bar's Start button resumes", False)
 
     code = 0
     try:
@@ -1693,12 +2453,18 @@ async def main_async(args: argparse.Namespace) -> int:
             if run.hub.link is None:
                 log("The app is not connected; the remaining checks cannot run.")
             else:
+                await run.group("Onboarding", [onboard], lambda: check_onboarding(run, onboard), 90)
+                await run.group("Developer screen", [developer], lambda: check_developer(run, developer), 90)
                 await run.group("Settings state tap ids", [pushed, tapped, ids], lambda: check_settings(run, pushed, tapped, ids), 120)
                 await run.group("Type into search", [typed], lambda: check_type(run, typed), 90)
                 await run.group("State size", [size_home, size_ime], lambda: check_sizes(run, size_home, size_ime), 120)
                 await run.group("Open app by name", [by_name], lambda: check_open_by_name(run, by_name), 90)
                 await run.group("User touch pauses", [pause], lambda: check_pause(run, pause), 60)
                 await run.group("Live page", [live], lambda: check_live_page(run, live), 90)
+                await run.group("The bar", [tile, hidden, bar_typing, bar_below], lambda: check_bar(run, tile, bar_typing, bar_below, hidden), 150)
+                await run.group("The finger", [finger], lambda: check_finger(run, finger), 120)
+                await run.group("Drawings", [drawings], lambda: check_draw(run, drawings), 90)
+                await run.group("Stop three ways", [stops], lambda: check_stops(run, stops), 120)
                 await run.group("Confirm sheet", [confirm], lambda: check_confirm(run, confirm), 120)
                 await run.group("Screen frame", [frame], lambda: check_frame(run, frame), 90)
                 bench_time = 4 * (args.trials * 14 + 70) + 120
@@ -1706,6 +2472,16 @@ async def main_async(args: argparse.Namespace) -> int:
                 if args.dump_tour or os.environ.get("FF_DUMP_TOUR"):
                     await run.group("Dump tour", [], lambda: dump_tour(run), 420)
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
+                if args.ui_shots:
+                    for mode in ("light", "dark"):
+                        log(f"\n== Screenshots for docs/ui ({mode})")
+                        await adb_night(run, mode == "dark")
+                        try:
+                            await asyncio.wait_for(ui_tour(run, mode), 240)
+                        except Exception as e:  # noqa: BLE001
+                            traceback.print_exc()
+                            log(f"the {mode} tour ended early: {type(e).__name__}: {e}")
+                    await adb_night(run, False)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         log(f"The run ended early: {type(e).__name__}: {e}")
@@ -1723,6 +2499,8 @@ async def main_async(args: argparse.Namespace) -> int:
             set_service(run.adb, False)
         run.logcat.stop()
         write_reports(run)
+        if args.ui_shots and args.print_shots and SHOT_DIR is not None:
+            print_shots(SHOT_DIR)
 
     failed = [ch for ch in run.checks if ch.must and ch.status != PASS]
     if failed:
@@ -1744,6 +2522,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--keep", action="store_true", help="leave the accessibility service on when done")
     p.add_argument("--no-fail", action="store_true", help="exit 0 even when a must check did not pass")
     p.add_argument("--dump-tour", action="store_true", help="also walk through a number of screens and print the tree behind each (inputs for the prompt's golden tests)")
+    p.add_argument("--ui-shots", action="store_true", help="also take the screenshots for docs/ui (light and dark) into <out>/ui")
+    p.add_argument("--print-shots", action="store_true", help="print those screenshots into the log, scaled down (needs Pillow)")
     args = p.parse_args(argv)
     sys.exit(asyncio.run(main_async(args)))
 

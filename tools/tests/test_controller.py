@@ -74,6 +74,45 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual({"v": 1, "type": "x"}, c.parse_command('raw {"v":1,"type":"x"}', self.ids))
         self.assertIsNone(c.parse_command("   ", self.ids))
 
+    def test_ui_messages(self):
+        p = lambda line: c.parse_command(line, self.ids)  # noqa: E731
+        self.assertEqual({"v": 1, "type": "status", "text": "Step 2 of 4"}, p('status "Step 2 of 4"'))
+        self.assertEqual({"v": 1, "type": "say", "text": "and then", "stream": True}, p('say "and then" stream'))
+        self.assertEqual({"v": 1, "type": "say", "text": "stream"}, p("say stream"))
+        self.assertEqual({"v": 1, "type": "notice", "text": "20% used", "ms": 5000}, p('notice "20% used" 5000'))
+        self.assertEqual({"v": 1, "type": "notice", "text": "20% used"}, p('notice "20% used"'))
+        self.assertEqual({"v": 1, "type": "clear"}, p("clear"))
+        self.assertEqual({"v": 1, "type": "clear", "dids": ["d1", "d2"]}, p("clear d1 d2"))
+        self.assertEqual(
+            {"v": 1, "type": "draw", "items": [{"did": "d1", "kind": "circle", "target": "e9", "label": "Tap here"}]},
+            p('draw circle e9 "Tap here"'),
+        )
+        self.assertEqual({"did": "d2", "kind": "pointer", "target": "e22"}, p("draw pointer e22")["items"][0])
+        self.assertEqual({"did": "d3", "kind": "arrow", "from": {"x": 500, "y": 300}, "target": "e14"}, p("draw arrow 500 300 e14")["items"][0])
+        self.assertEqual({"did": "d4", "kind": "arrow", "target": "e14"}, p("draw arrow e14")["items"][0])
+        self.assertEqual({"did": "d5", "kind": "note", "at": {"x": 120, "y": 700}, "text": "Dark theme lives under Display"}, p('draw note 120 700 "Dark theme lives under Display"')["items"][0])
+        self.assertEqual({"did": "d6", "kind": "note", "target": "e9", "text": "here"}, p("draw note e9 here")["items"][0])
+        self.assertEqual(
+            {"did": "d7", "kind": "path", "pts": [[100, 100], [140, 120], [180, 160]], "closed": True},
+            p("draw path 100 100 140 120 180 160 closed")["items"][0],
+        )
+        for bad in ("draw", "draw star e1", "draw circle Display", "draw arrow 1 2", "draw note 1 2", "draw path 1 2", "draw path 1 2 3", "draw note 2000 1 x", "status", "notice"):
+            with self.assertRaises(c.CommandError, msg=bad):
+                p(bad)
+
+    def test_demo_points_at_the_first_switch(self):
+        screen = c.Screen()
+        screen.apply({"type": "state", "seq": 1, "pkg": "com.x", "nodes": [
+            {"id": "e1", "r": "edit", "t": "Search", "b": [0, 0, 10, 10], "f": "ce"},
+            {"id": "e2", "r": "btn", "t": "Display", "b": [0, 20, 10, 30], "f": "c"},
+            {"id": "e3", "r": "sw", "t": "Dark theme", "b": [0, 40, 10, 50], "f": "ck"},
+        ]})
+        self.assertEqual("e3", c.demo_target(screen)["id"])
+        del screen.nodes["e3"]
+        self.assertEqual("e2", c.demo_target(screen)["id"])  # no switch: the first thing to tap that is not a text field
+        screen.nodes.clear()
+        self.assertIsNone(c.demo_target(screen))
+
     def test_bad_lines(self):
         for line in ("fly e1", "tap", "tap 14", "tap 500 2000", "key power", "scroll sideways", "wait soon",
                      "url ftp://x", "swipe 1 2 3", "confirm a1 0 maybe", "raw [1]", 'type "unclosed', "highlight 9"):
@@ -215,6 +254,50 @@ class EndToEndTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("hello from Fake / API 35", text)
         self.assertIn("trials used: 3 of 4", text)
         self.assertIn("total", text)
+
+    async def test_demo_sends_the_script_of_the_ui_spec_in_order(self):
+        sent: list[dict] = []
+
+        class FakeLink:
+            def __init__(self) -> None:
+                self.screen = c.Screen()
+                self.ids = c.Ids()
+                self.results: dict[str, dict] = {}
+
+            async def send(self, msg: dict) -> None:
+                sent.append(msg)
+                if msg.get("type") == "act":  # the app answers at once
+                    self.results[msg["aid"]] = {"type": "action_result", "aid": msg["aid"], "i": 0, "ok": True}
+
+        link = FakeLink()
+        link.screen.apply({"type": "state", "seq": 5, "pkg": "com.android.settings", "nodes": [
+            {"id": "e9", "r": "sw", "t": "Dark theme", "b": [820, 700, 960, 740], "f": "ckK"},
+        ]})
+        said: list[str] = []
+        self.assertTrue(await c.run_demo(link, say=said.append, pause=0.01))
+        kinds = [m["type"] + (":" + m["items"][0]["kind"] if m["type"] == "draw" else "") for m in sent]
+        # status, a streamed say, a circle, (wait), clear, an act that taps it, a note, a notice
+        order = ["status", "say", "draw:circle", "clear", "act", "draw:note", "notice"]
+        positions = [kinds.index(k) for k in order]
+        self.assertEqual(sorted(positions), positions, kinds)
+        says = [m for m in sent if m["type"] == "say"]
+        self.assertFalse(says[0].get("stream"))
+        self.assertTrue(all(m.get("stream") for m in says[1:4]))
+        circle = next(m for m in sent if m["type"] == "draw")["items"][0]
+        self.assertEqual("e9", circle["target"])
+        self.assertEqual([circle["did"]], next(m for m in sent if m["type"] == "clear")["dids"])
+        act = next(m for m in sent if m["type"] == "act")
+        self.assertEqual([{"tap": "e9"}], act["actions"])
+        self.assertEqual(5, act["seq"])
+        self.assertEqual(20000, sent[-1]["ms"])
+        self.assertIn("demo: finished", said)
+
+        # A screen with nothing to tap: the demo says so and stops.
+        sent.clear()
+        empty = FakeLink()
+        empty.screen.apply({"type": "state", "seq": 1, "pkg": "x", "nodes": []})
+        self.assertFalse(await c.run_demo(empty, say=said.append, pause=0.01))
+        self.assertNotIn("draw", [m["type"] for m in sent])
 
     async def test_wrong_token_is_refused(self):
         import socket

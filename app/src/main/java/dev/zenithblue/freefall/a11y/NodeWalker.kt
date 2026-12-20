@@ -44,12 +44,7 @@ object NodeWalker {
         for (w in windows) {
             val type = w.type
             if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) ime = true
-            val mapped = when (type) {
-                AccessibilityWindowInfo.TYPE_APPLICATION -> RawWindow.TYPE_APPLICATION
-                AccessibilityWindowInfo.TYPE_INPUT_METHOD -> RawWindow.TYPE_INPUT_METHOD
-                AccessibilityWindowInfo.TYPE_SYSTEM -> RawWindow.TYPE_SYSTEM
-                else -> -1 // our own overlays, magnification, split-screen divider
-            }
+            val mapped = mapWindowType(type)
             if (mapped < 0) continue
             if (type == AccessibilityWindowInfo.TYPE_SYSTEM) {
                 // Keep system dialogs and the open notification shade, skip status and nav bars.
@@ -91,6 +86,18 @@ object NodeWalker {
 
         val pkg = activePkg ?: focusedPkg ?: firstAppPkg ?: out.firstOrNull()?.pkg ?: ""
         return Result(out, pkg, ime, hasWeb)
+    }
+
+    /**
+     * Which windows are read at all. Accessibility overlays are left out, and that is what
+     * keeps Freefall's own bar, drawings and review sheet out of the state the model gets
+     * (docs/08 §9), however visible they are to TalkBack. Returns -1 for a window to skip.
+     */
+    fun mapWindowType(type: Int): Int = when (type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> RawWindow.TYPE_APPLICATION
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> RawWindow.TYPE_INPUT_METHOD
+        AccessibilityWindowInfo.TYPE_SYSTEM -> RawWindow.TYPE_SYSTEM
+        else -> -1 // our own overlays, magnification, split-screen divider
     }
 
     private fun convert(n: AccessibilityNodeInfo, windowPkg: String, depth: Int, walk: Walk): RawNode {

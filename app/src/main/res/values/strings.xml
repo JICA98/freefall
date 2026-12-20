@@ -9,11 +9,18 @@
     <string name="capture_text">One frame is taken only when the controller asks for it.</string>
     <string name="bench_title">Latency benchmark</string>
 
-    <string name="pill_running">Running</string>
-    <string name="pill_paused">Paused, tap to resume</string>
-    <string name="pill_stopped">Stopped, tap to open Freefall</string>
-    <string name="confirm_allow">Allow</string>
+    <string name="confirm_allow">Do it</string>
     <string name="confirm_cancel">Cancel</string>
+
+    <string name="session_channel">Freefall session</string>
+    <string name="notif_stop">Stop</string>
+    <string name="notif_close">Close</string>
+    <string name="tile_off">Off</string>
+    <string name="tile_closed">Tap to start</string>
+    <string name="tile_stopped">Stopped</string>
+    <string name="tile_open">Tap to open</string>
+    <string name="tile_tap_stop">Tap to stop</string>
+    <string name="developer_title">Developer</string>
 
     <string name="section_service">Accessibility service</string>
     <string name="open_a11y_settings">Open accessibility settings</string>

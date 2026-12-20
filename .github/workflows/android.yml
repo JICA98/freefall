@@ -67,13 +67,16 @@ jobs:
   # about 15 billed runner minutes:
   #   device-test        30 trials per benchmark run, as docs/05 asks
   #   device-test-quick  5 trials per run, for checking the job itself
+  #   device-test-ui     5 trials, plus the screenshots of every UI state for docs/ui, light and dark,
+  #                      printed into the job log (scaled down) as well as uploaded
   # Take the label off again to keep later pushes cheap. The numbers come from a small
   # shared CI machine with software graphics, so read them as an upper bound, not as phone speed.
   device:
     if: >-
       github.event_name == 'pull_request' &&
       (contains(github.event.pull_request.labels.*.name, 'device-test') ||
-       contains(github.event.pull_request.labels.*.name, 'device-test-quick'))
+       contains(github.event.pull_request.labels.*.name, 'device-test-quick') ||
+       contains(github.event.pull_request.labels.*.name, 'device-test-ui'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 55
@@ -90,8 +93,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install the test script's one dependency
-        run: python -m pip install websockets
+      - name: Install what the test script needs (Pillow only scales the UI screenshots down)
+        run: python -m pip install websockets pillow
 
       - name: Let the runner use KVM
         run: |
@@ -115,7 +118,7 @@ jobs:
           disable-animations: true
           script: |
             adb shell settings put global hide_error_dialogs 1
-            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }}
+            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
 
       - name: Upload the reports, logs and screenshots
         if: always()

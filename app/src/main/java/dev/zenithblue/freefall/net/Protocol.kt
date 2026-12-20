@@ -3,6 +3,10 @@ package dev.zenithblue.freefall.net
 import dev.zenithblue.freefall.act.Action
 import dev.zenithblue.freefall.act.ActionParser
 import dev.zenithblue.freefall.act.BadActionException
+import dev.zenithblue.freefall.overlay.DrawItem
+import dev.zenithblue.freefall.overlay.DrawKind
+import dev.zenithblue.freefall.overlay.Drawings
+import dev.zenithblue.freefall.overlay.Pt
 import dev.zenithblue.freefall.state.ScreenState
 import dev.zenithblue.freefall.state.StateDiff
 import dev.zenithblue.freefall.state.UiNode
@@ -33,7 +37,16 @@ sealed class Inbound {
     object DumpRaw : Inbound()
     data class GetFrame(val req: String, val maxSide: Int) : Inbound()
     data class Highlight(val id: String, val ms: Int) : Inbound()
-    data class Say(val text: String) : Inbound()
+    /** [stream] = append to the reply on the bar; otherwise replace it (docs/08 §2). */
+    data class Say(val text: String, val stream: Boolean = false) : Inbound()
+
+    /** The current step in plain words, for the bar's status line. */
+    data class Status(val text: String) : Inbound()
+    data class Draw(val items: List<DrawItem>) : Inbound()
+
+    /** [dids] = null clears every drawing. */
+    data class Clear(val dids: List<String>?) : Inbound()
+    data class Notice(val text: String, val ms: Int) : Inbound()
     data class Confirm(val aid: String, val i: Int, val ok: Boolean) : Inbound()
     object Resume : Inbound()
     object Stop : Inbound()
@@ -46,16 +59,46 @@ sealed class Inbound {
 object Protocol {
     const val V = 1
     const val DEFAULT_FRAME_SIDE = 672
+    const val MAX_SAY = 600
+    const val DEFAULT_NOTICE_MS = 20_000
 
     // ---- app -> controller -------------------------------------------------------------
 
-    fun hello(device: String, app: String, w: Int, h: Int, token: String): String = msg("hello") {
+    fun hello(device: String, app: String, w: Int, h: Int, token: String, instructions: String = ""): String = msg("hello") {
         put("device", device)
         put("app", app)
         put("w", w)
         put("h", h)
         put("token", token)
+        // The user's custom instructions (docs/08 §8), left out when there are none.
+        if (instructions.isNotEmpty()) put("instructions", instructions)
     }
+
+    // ---- the command bar and the drawings (docs/08 §6) ----------------------------------
+
+    /** What the user typed into the bar. */
+    fun userText(text: String, tNs: Long): String = msg("user_text") {
+        put("text", text)
+        put("t_ns", tNs)
+    }
+
+    /** The microphone was switched on (`start`) or off (`end`). The audio itself is not sent yet. */
+    fun userVoice(state: String, tNs: Long): String = msg("user_voice") {
+        put("state", state)
+        put("t_ns", tNs)
+    }
+
+    fun drawClosed(did: String, by: String): String = msg("draw_closed") {
+        put("did", did)
+        put("by", by)
+    }
+
+    fun drawGone(did: String, why: String): String = msg("draw_gone") {
+        put("did", did)
+        put("why", why)
+    }
+
+    fun resetMemory(): String = msg("reset_memory") {}
 
     /** Answer to `dump_raw` in debug builds. */
     fun raw(seq: Long, dump: JsonObject): String = msg("raw") {
@@ -248,7 +291,31 @@ object Protocol {
                 if (!ActionParser.isId(id)) return Inbound.Invalid("highlight needs an element id")
                 Inbound.Highlight(id, (int(obj["ms"]) ?: 800).coerceIn(50, 5000))
             }
-            "say" -> Inbound.Say((string(obj["text"]) ?: return Inbound.Invalid("say needs text")).take(200))
+            "say" -> {
+                val text = string(obj["text"]) ?: return Inbound.Invalid("say needs text")
+                val stream = (obj["stream"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false
+                Inbound.Say(text.take(MAX_SAY), stream)
+            }
+            "status" -> Inbound.Status((string(obj["text"]) ?: return Inbound.Invalid("status needs text")).take(200))
+            "notice" -> {
+                val text = string(obj["text"]) ?: return Inbound.Invalid("notice needs text")
+                Inbound.Notice(text.take(200), (int(obj["ms"]) ?: DEFAULT_NOTICE_MS).coerceIn(1000, 60_000))
+            }
+            "draw" -> {
+                val items = obj["items"] as? JsonArray ?: return Inbound.Invalid("draw needs items")
+                if (items.isEmpty() || items.size > Drawings.MAX_ITEMS) return Inbound.Invalid("draw takes 1 to ${Drawings.MAX_ITEMS} items")
+                try {
+                    Inbound.Draw(items.map { drawItem(it) })
+                } catch (e: BadActionException) {
+                    Inbound.Invalid("draw: ${e.message}")
+                }
+            }
+            "clear" -> {
+                val dids = obj["dids"] ?: return Inbound.Clear(null)
+                val list = (dids as? JsonArray)?.map { string(it) ?: return Inbound.Invalid("clear.dids must be strings") }
+                    ?: return Inbound.Invalid("clear.dids must be an array")
+                Inbound.Clear(list)
+            }
             "confirm" -> {
                 val aid = string(obj["aid"]) ?: return Inbound.Invalid("confirm needs aid")
                 val ok = (obj["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
@@ -268,6 +335,54 @@ object Protocol {
             }
             else -> Inbound.Invalid("unknown type ${type?.take(24)}")
         }
+    }
+
+    private val didRe = Regex("[A-Za-z0-9_.-]{1,32}")
+
+    @Throws(BadActionException::class)
+    private fun drawItem(el: JsonElement): DrawItem {
+        fun bad(why: String): Nothing = throw BadActionException(why)
+        val o = el as? JsonObject ?: bad("an item must be an object")
+        val did = string(o["did"]) ?: bad("an item needs did")
+        if (!didRe.matches(did)) bad("did must be 1 to 32 letters, digits, _ . or -")
+        val kindName = string(o["kind"]) ?: bad("$did needs kind")
+        val kind = DrawKind.values().firstOrNull { it.wire == kindName } ?: bad("$did has an unknown kind")
+        fun point(key: String): Pt? {
+            val p = o[key] ?: return null
+            val po = p as? JsonObject ?: bad("$did.$key must be {x,y}")
+            val x = int(po["x"]) ?: bad("$did.$key needs x")
+            val y = int(po["y"]) ?: bad("$did.$key needs y")
+            if (x !in 0..1000 || y !in 0..1000) bad("$did.$key is outside 0–1000")
+            return Pt(x, y)
+        }
+        val target = o["target"]?.let { t ->
+            val id = string(t) ?: bad("$did.target must be an element id")
+            if (!ActionParser.isId(id)) bad("$did.target must be an element id")
+            id
+        }
+        val at = point("at")
+        val from = point("from")
+        // "label" on a circle and "text" on a note are the same thing to the app.
+        val text = (string(o["text"]) ?: string(o["label"]) ?: "").take(Drawings.MAX_TEXT)
+        val pts = (o["pts"] as? JsonArray)?.map { p ->
+            val pair = p as? JsonArray ?: bad("$did.pts must be [[x,y],…]")
+            val x = int(pair.getOrNull(0)) ?: bad("$did.pts must be [[x,y],…]")
+            val y = int(pair.getOrNull(1)) ?: bad("$did.pts must be [[x,y],…]")
+            if (pair.size != 2 || x !in 0..1000 || y !in 0..1000) bad("$did.pts is outside 0–1000")
+            Pt(x, y)
+        } ?: emptyList()
+        when (kind) {
+            DrawKind.CIRCLE, DrawKind.POINTER -> if (target == null && at == null) bad("$did needs target or at")
+            DrawKind.ARROW -> if (target == null && at == null) bad("$did needs target or at")
+            DrawKind.NOTE -> {
+                if (target == null && at == null) bad("$did needs at or target")
+                if (text.isBlank()) bad("$did needs text")
+            }
+            DrawKind.PATH -> if (pts.size < 2 || pts.size > Drawings.MAX_POINTS) bad("$did.pts takes 2 to ${Drawings.MAX_POINTS} points")
+        }
+        val closed = (o["closed"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false
+        val ms = (int(o["ms"]) ?: 0).coerceIn(0, Drawings.MAX_MS)
+        return DrawItem(did, kind, target, at, from, text, pts, closed, ms)
     }
 
     private fun string(el: JsonElement?): String? = (el as? JsonPrimitive)?.takeIf { it.isString }?.content

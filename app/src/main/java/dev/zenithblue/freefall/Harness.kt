@@ -20,7 +20,10 @@ import dev.zenithblue.freefall.safety.ConfirmCoordinator
 import dev.zenithblue.freefall.safety.SafetyGateT1
 import dev.zenithblue.freefall.safety.SafetyRules
 import dev.zenithblue.freefall.state.StateHub
-import dev.zenithblue.freefall.ui.MainActivity
+import dev.zenithblue.freefall.notify.SessionNotification
+import dev.zenithblue.freefall.task.TaskLog
+import dev.zenithblue.freefall.ui.HomeActivity
+import dev.zenithblue.freefall.ui.SettingsActivity
 import dev.zenithblue.freefall.ui.Settings
 
 /**
@@ -44,6 +47,13 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
     val controller = ControllerClient(this)
     val local = LocalServer(this)
     val latencyLog = LatencyLog(service)
+    val notification = SessionNotification(service)
+    val taskLog = TaskLog().also { it.load(settings.taskLog) }
+
+    /** False after "Close Freefall": no bar, no notification, no controller, until Start. */
+    @Volatile
+    var sessionOpen: Boolean = settings.sessionOpen
+        private set
 
     /** Cached copy of the denylist; refreshed from the settings screen. */
     @Volatile
@@ -54,11 +64,16 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         if (BuildConfig.DEBUG) timeline.sink = { e -> Log.i(LOG_TAG, "${e.tag}: ${e.message}") }
         arbiter.eventPauseEnabled = settings.eventPause
         arbiter.addListener(this)
-        overlay.attach()
-        overlay.setState(arbiter.state)
-        controller.connect()
-        if (settings.localServerEnabled) local.start()
-        timeline.add("service", "connected")
+        if (sessionOpen) {
+            overlay.attach()
+            overlay.setState(arbiter.state)
+            notification.show(BAR_READY, arbiter.state)
+            controller.connect()
+            if (settings.localServerEnabled) local.start()
+        } else {
+            arbiter.stop("closed")
+        }
+        timeline.add("service", if (sessionOpen) "connected" else "connected, session closed")
     }
 
     fun shutdown() {
@@ -67,7 +82,85 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         controller.close()
         local.stop()
         overlay.detach()
+        notification.cancel()
         timeline.add("service", "disconnected")
+    }
+
+    // ---- the session (docs/08 §5 and §7) -------------------------------------------------
+
+    /** Start Freefall: the bar, the notification and the controller come back. */
+    fun openSession() {
+        if (!sessionOpen) {
+            sessionOpen = true
+            settings.sessionOpen = true
+            overlay.attach()
+            controller.connect()
+            if (settings.localServerEnabled) local.start()
+            timeline.add("session", "opened")
+        }
+        arbiter.resumeByUser()
+        overlay.setState(arbiter.state)
+        notification.show(BAR_READY, arbiter.state)
+    }
+
+    /** Close Freefall: ends the session. The accessibility service itself stays switched on. */
+    fun closeSession(by: String) {
+        if (!sessionOpen) return
+        arbiter.stop("user")
+        sessionOpen = false
+        settings.sessionOpen = false
+        overlay.detach()
+        notification.cancel()
+        controller.close()
+        local.stop()
+        timeline.add("session", "closed from the $by")
+    }
+
+    /** Stop: ends the task, keeps the session (the bar, the last reply and the drawings stay). */
+    fun stopTask(by: String) {
+        timeline.add("session", "stop pressed on the $by")
+        arbiter.stop("user")
+    }
+
+    /** The Quick Settings tile was tapped at [tNs]. */
+    fun onTile(tNs: Long) {
+        if (!sessionOpen) {
+            openSession()
+            overlay.expand(tNs)
+        } else if (overlay.isExpanded && arbiter.state == AgentState.RUNNING) {
+            // A second tap while the bar is open is Stop (docs/08 §5 lists the tile as a way to stop).
+            stopTask("tile")
+        } else {
+            overlay.expand(tNs)
+        }
+    }
+
+    /** The user sent [text] from the bar. A request from the user also restarts a stopped or paused agent. */
+    fun onUserText(text: String) {
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (arbiter.state != AgentState.RUNNING) arbiter.resumeByUser()
+        taskLog.onUserText(text, System.currentTimeMillis())
+        router.broadcast(Protocol.userText(text, now))
+        timeline.add(now, "bar", "user_text sent (${text.length} characters)")
+    }
+
+    @Volatile
+    private var lastBarStatus = ""
+
+    /** The bar's status line changed; the notification shows the same words. */
+    fun onBarStatus(line: String) {
+        if (line == lastBarStatus) return
+        lastBarStatus = line
+        if (sessionOpen) notification.show(line, arbiter.state)
+    }
+
+    fun openSettings() {
+        try {
+            arbiter.markSelf(1000)
+            service.startActivity(Intent(service, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            timeline.add("ui", "could not open settings: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Re-reads the settings after the user changed them in the app. */
@@ -75,6 +168,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         denylist = settings.denylist
         arbiter.eventPauseEnabled = settings.eventPause
         eventBuffer.debounceMs = settings.debounceMs
+        overlay.applySettings()
+        if (!sessionOpen) return
         controller.connect()
         if (settings.localServerEnabled) local.start() else local.stop()
     }
@@ -87,14 +182,15 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
             w = size.width,
             h = size.height,
             token = settings.token,
+            instructions = settings.customInstructions,
         )
     }
 
-    fun openMainActivity() {
+    fun openHome() {
         try {
             arbiter.markSelf(1000)
             service.startActivity(
-                Intent(service, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Intent(service, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         } catch (e: Exception) {
             timeline.add("ui", "could not open the app: ${e.javaClass.simpleName}")
@@ -120,6 +216,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         dispatcher.cancelAll("stopped")
         router.broadcast(Protocol.stopped(by))
         overlay.setState(AgentState.STOPPED)
+        taskLog.onStop(System.currentTimeMillis())
+        settings.taskLog = taskLog.save()
         timeline.add("arbiter", "stopped by $by")
     }
 
@@ -131,6 +229,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
 
     companion object {
         const val LOG_TAG = "Freefall"
+        const val BAR_READY = "Ready"
 
         @Volatile
         var instance: Harness? = null

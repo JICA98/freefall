@@ -122,6 +122,11 @@ class ActionDispatcher(private val h: Harness) {
                 if (gate.err != null) {
                     outcome = Outcome(gate.err, candidates = gate.candidates)
                 } else {
+                    // The finger shows what is about to happen (docs/08 §3). The call only posts
+                    // to the main thread; it asks for a wait at the Deliberate speed alone.
+                    val size = h.service.displaySize()
+                    val fingerWait = h.overlay.onAction(gate.action ?: action, gate.target, size.width, size.height)
+                    if (fingerWait > 0) delay(fingerWait)
                     tStart = now()
                     usedGesture = false
                     if (action.touchesDevice) {

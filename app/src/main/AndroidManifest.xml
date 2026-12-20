@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Asked for in the optional setup card. Nothing records yet: voice input is a later milestone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- open_app needs to see which apps have a launcher entry. -->
     <queries>
@@ -30,14 +32,33 @@
         android:usesCleartextTraffic="true">
 
         <activity
-            android:name=".ui.MainActivity"
-            android:exported="true"
-            android:windowSoftInputMode="stateHidden|adjustResize">
+            android:name=".ui.HomeActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.OnboardingActivity"
+            android:exported="false" />
+
+        <!-- Exported because the system opens it on a long press of the Quick Settings tile. -->
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="true"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.DeveloperActivity"
+            android:exported="false"
+            android:label="@string/developer_title"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
             android:name=".ui.BenchActivity"
@@ -58,6 +79,21 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <service
+            android:name=".ui.FreefallTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_freefall"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".notify.SessionNotification$Receiver"
+            android:exported="false" />
 
         <service
             android:name=".capture.ProjectionService"
