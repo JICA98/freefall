@@ -1,0 +1,12 @@
+{"subgoal":"Open Internet","goal":"Connect to the Wi-Fi network AndroidWifi","last":[{"open_app":"Settings"},{"tap":"e3"}],"pkg":"com.android.settings","n":11,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Network & internet" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 btn "Internet; AndroidWifi" c @50,29
+e5 btn "Calls & SMS; T-Mobile" c @50,38
+e6 btn "SIMs; T-Mobile" c @50,46
+e7 btn "Hotspot & tethering; Off" c @50,61
+e8 btn "Data Saver; Off" c @50,70
+e9 btn "VPN; None" c @50,79
+e10 btn "Mobile plan" c @50,86
+e11 btn "Private DNS; Automatic" c @50,92

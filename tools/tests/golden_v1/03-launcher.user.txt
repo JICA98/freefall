@@ -1,0 +1,11 @@
+{"subgoal":"Open the Settings app","goal":"Turn on dark theme","last":[],"pkg":"com.android.launcher3","n":10,"trunc":false}
+e1 list #workspace s @50,50
+e2 txt d="Home" @50,50
+e3 txt d="Search" #qsb_widget @50,14
+e4 btn #search_icon c @10,14
+e5 btn #search_widget_text c @55,14
+e6 btn "Gallery" cl @31,77
+e7 btn "Phone" cl @12,91
+e8 btn "Messaging" cl @31,91
+e9 btn "WebView Browser Tester" cl @69,91
+e10 btn "Camera" cl @88,91

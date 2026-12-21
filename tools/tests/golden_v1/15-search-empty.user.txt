@@ -1,0 +1,3 @@
+{"subgoal":"Type wifi into the search field","goal":"Open the Wi-Fi settings","last":[{"open_app":"Settings"},{"tap":"e1"}],"pkg":"com.android.settings.intelligence","n":2,"trunc":false}
+e1 btn "battery" c @50,16 w=1
+e2 ime "keyboard" @50,79

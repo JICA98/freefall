@@ -1,0 +1,6 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-webview-shell screen and come back","last":[],"pkg":"org.chromium.webview_shell","n":5,"trunc":false}
+e1 txt "WebView Browser Tester 113.0.5672.136" #title @50,7
+e2 edit "about:blank" #url_field cle @36,11
+e3 btn d="Load URL" c @79,11
+e4 btn d="About WebView" c @93,11
+e5 btn cF @50,54

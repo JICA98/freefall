@@ -1,0 +1,7 @@
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":6,"trunc":false}
+e1 btn "A" c @10,5
+e2 btn "B" c @30,5 w=2
+e3 btn "C" c @50,5 w=2
+e4 btn "D" c @70,5
+e5 btn "E" c @90,5 w=3
+e6 btn "F" c @90,15 w=3

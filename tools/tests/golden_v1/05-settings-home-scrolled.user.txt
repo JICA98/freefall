@@ -1,0 +1,13 @@
+{"subgoal":"Open System","goal":"Check for a system update","last":[{"scroll":{"dir":"down"}}],"pkg":"com.android.settings","n":12,"trunc":false}
+e1 list #settings_homepage_contai s @50,50
+e2 btn "Search settings" #search_action_bar c @50,10
+e3 list #main_content_scrollable_ s @50,55
+e4 btn "Network & internet; Mobile, Wi‑Fi, hotspot" c @50,19
+e5 btn "Connected devices; Bluetooth, pairing" c @50,29
+e6 btn "Apps; Recent apps, default apps" c @50,39
+e7 btn "Notifications; Notification history, conversations" c @50,48
+e8 btn "Battery; 100%" c @50,58
+e9 btn "Storage; 27% used - 5.82 GB free" c @50,68
+e10 btn "Sound & vibration; Volume, vibration, Do Not Disturb" c @50,77
+e11 btn "Display; Dark theme, font size, brightness" c @50,87
+e12 btn "Wallpaper" c @50,93

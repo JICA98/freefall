@@ -1,0 +1,16 @@
+{"subgoal":"Go back to the home screen","goal":"Open the settings-storage screen and come back","last":[],"pkg":"com.android.settings","n":15,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Storage" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 list #recycler_view sF @50,60
+e5 txt "2.2 GB used" #usage_summary @23,30
+e6 txt "8.0 GB total" #total_summary @68,32
+e7 btn "Storage manager" c @50,41
+e8 sw d="Storage manager" #switchWidget ck @87,41
+e9 btn "Free up space; Go to Files app to manage and free up space" c @51,49
+e10 btn "Trash; 0 B" c @50,58
+e11 btn "System; 2.1 GB" c @50,66
+e12 btn "Documents & other; 0 B" c @50,74
+e13 btn "Games; 0 B" c @50,82
+e14 btn "Apps; 45 MB" c @50,90
+e15 btn c @50,94

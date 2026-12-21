@@ -79,6 +79,29 @@ Other modes:
 
 Tests: `python -m unittest discover -s tools/tests -v`.
 
+## Executor prompt (format v1)
+
+The on-device executor model reads the screen as one JSON header line and one line per element ([`docs/10-executor-prompt-v1.md`](docs/10-executor-prompt-v1.md)). `exec/PromptV1.kt` writes that; it is a port of the reference converter `tools/executor_v1/to_v1.py`, and it has to give the same bytes, because the model was trained on what that file wrote.
+
+```
+{"subgoal":"Open the Wi-Fi result","goal":"Turn on Wi-Fi","last":[{"tap":"e1"}],"pkg":"com.android.settings.intelligence","n":12,"trunc":false}
+e1 btn d="Navigate up" c @9,9
+e4 edit "wifi" #search_src_text cleF @46,9
+e6 btn "Wi-Fi; Network & internet > Internet" c @50,17
+…
+```
+
+The ids on the lines are the model's own (`e1…eN` by position, after anything that did not fit was dropped). `ModelView` maps them back to the protocol's stable ids before an action is dispatched.
+
+Golden tests: `tools/tests/golden_v1/` holds ModelView dumps (`.in.json`) and what `to_v1.py` writes for each (`.user.txt`, `.ids.json`).
+
+- `python tools/executor_v1/make_golden.py` writes the outputs with `to_v1.py`; `--check` compares instead.
+- `tools/tests/test_golden_v1.py` (part of the Python tests above) fails when a file is not what `to_v1.py` gives.
+- `PromptV1GoldenTest` (JVM) fails when the Kotlin port gives different bytes for any case.
+- `PromptV1RealScreensTest` (JVM) rebuilds the real cases from accessibility trees in `app/src/test/resources/dumps/` with the app's own code. `FF_WRITE_GOLDEN_INPUTS=1 ./gradlew testDebugUnitTest --tests '*PromptV1RealScreensTest'` writes their `.in.json` after a new tree was added.
+
+Where the port follows `to_v1.py` against the wording of docs/10: [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md), item 47.
+
 ## Benchmark
 
 Open **Run benchmark** in the app. B1–B4 are the four runs of [`docs/05-benchmark.md`](docs/05-benchmark.md), 30 trials each:
@@ -150,11 +173,13 @@ app/src/main/java/dev/zenithblue/freefall/
   net/      Protocol, ControllerClient, LocalServer, MiniWsServer, MessageRouter
   capture/  FrameCapture, ProjectionService
   overlay/  OverlayController (pill, touch watcher, confirm sheet), OverlayView
+  exec/     ModelView, PromptV1, ModelPrompt (the executor model's prompt, docs/10)
   bench/    ReactBench, DummyExecutor, BenchStats, LatencyLog
   log/      Timeline
   ui/       MainActivity, BenchActivity, Settings
 app/src/main/assets/action.schema.json   JSON Schema of the action grammar
 tools/controller.py                       reference controller
+tools/executor_v1/                        to_v1.py (reference converter of the prompt format), make_golden.py
 ```
 
 The state pipeline, the parser, the safety rules, the arbiter and the local WebSocket server are plain Kotlin without Android types, so they are covered by JVM unit tests in `app/src/test`.

@@ -1,0 +1,16 @@
+{"subgoal":"Turn on Dark theme","goal":"Turn on dark theme","last":[{"open_app":"Settings"},{"tap":"e9"}],"pkg":"com.android.settings","n":15,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Display" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 list #recycler_view sF @50,60
+e5 txt "Brightness" #title @51,29
+e6 btn "Brightness level; 83%" c @50,35
+e7 txt "Lock display" #title @51,43
+e8 btn "Lock screen; Show all notification content" c @50,49
+e9 btn "Screen timeout; Not set" c @50,58
+e10 txt "Appearance" #title @51,66
+e11 btn "Dark theme; Will never turn on automatically" c @50,72
+e12 sw d="Dark theme" #switchWidget ck @87,72
+e13 btn "Display size and text" c @50,79
+e14 txt "Color" #title @51,86
+e15 btn "Colors" c @50,91

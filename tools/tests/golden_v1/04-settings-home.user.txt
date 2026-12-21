@@ -1,0 +1,12 @@
+{"subgoal":"Open Display","goal":"Turn on dark theme","last":[],"pkg":"com.android.settings","n":11,"trunc":false}
+e1 list #settings_homepage_contai s @50,50
+e2 txt "Settings" #homepage_title @22,19
+e3 btn "Search settings" #search_action_bar c @50,27
+e4 list #main_content_scrollable_ s @50,63
+e5 btn "Network & internet; Mobile, Wi‑Fi, hotspot" c @50,37
+e6 btn "Connected devices; Bluetooth, pairing" c @50,46
+e7 btn "Apps; Recent apps, default apps" c @50,56
+e8 btn "Notifications; Notification history, conversations" c @50,66
+e9 btn "Battery; 100%" c @50,75
+e10 btn "Storage; 27% used - 5.82 GB free" c @50,85
+e11 btn "Sound & vibration" c @50,92

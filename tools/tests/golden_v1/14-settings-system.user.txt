@@ -1,0 +1,11 @@
+{"subgoal":"Go back to the home screen","goal":"Open the settings-system screen and come back","last":[],"pkg":"com.android.settings","n":10,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="System" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 btn "Languages; System languages, app languages, speech" c @50,29
+e5 btn "Keyboard; On-screen keyboard, physical keyboard, tools" c @50,38
+e6 btn "Gestures" c @50,45
+e7 btn "Date & time; GMT+00:00 Coordinated Universal Time" c @50,53
+e8 btn "Backup" c @50,60
+e9 btn "Multiple users; Signed in as Owner" c @50,68
+e10 btn "Reset options" c @50,75

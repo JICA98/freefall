@@ -1,0 +1,24 @@
+{"subgoal":"Clear all notifications","goal":"Clear my notifications","last":[{"key":"home"}],"pkg":"com.android.systemui","n":23,"trunc":false}
+e1 btn #scrim_behind c @50,50
+e2 btn "4:38" d="4:38 AM" #clock c @9,3
+e3 txt "Mon, Dec 21" #date @30,3
+e4 txt d="Battery charging, 100 percent." #batteryRemainingIcon @89,3
+e5 txt "100%" #battery_percentage_view @90,3
+e6 txt d="Phone three bars." #mobile_combo @80,3
+e7 img d="Wifi signal full." #wifi_signal @77,3
+e8 sw "Internet, AndroidWifi" d="Internet,AndroidWifi" clkK @26,9
+e9 sw "Bluetooth, On" d="Bluetooth." clkK @73,9
+e10 txt "Internet" #tile_label @27,9
+e11 txt "Bluetooth" #tile_label @76,9
+e12 txt "Flashlight, Camera in use" @26,16
+e13 sw "Do Not Disturb, Off" d="Do Not Disturb." clk @73,16
+e14 txt "Flashlight" #tile_label @29,16
+e15 txt "Do Not Disturb" #tile_label @76,16
+e16 btn "Silent" #header_label c @12,26
+e17 btn "Android System" #expandableNotificationRo l @50,35
+e18 btn #alternate_expand_target c @10,32
+e19 btn d="Expand" #expand_button c @88,32
+e20 txt "2" #expand_button_number @85,32
+e21 btn "Serial console enabled; Performance is impacted. To disable," #expandableNotificationRo l @50,35
+e22 btn "AT Translated Set 2 keyboard configured; Keyboard layout set" #expandableNotificationRo l @50,38
+e23 btn "Manage" #manage_text c @19,45

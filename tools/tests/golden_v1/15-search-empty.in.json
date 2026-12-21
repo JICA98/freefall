@@ -1,0 +1,1 @@
+{"subgoal":"Type wifi into the search field","goal":"Open the Wi-Fi settings","last":[{"open_app":"Settings"},{"tap":"e1"}],"screen":{"pkg":"com.android.settings.intelligence","n":2,"trunc":false,"nodes":[{"id":"e1","r":"btn","t":"battery","b":[0,123,1000,193],"f":"c","w":1},{"id":"e2","r":"ime","t":"keyboard","b":[0,625,1000,950],"w":0}]}}

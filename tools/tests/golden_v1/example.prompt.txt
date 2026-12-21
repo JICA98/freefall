@@ -1,0 +1,18 @@
+<|im_start|>system
+You are Freefall's executor. Given a subgoal and the current Android screen, one element per line: id role "text" d="desc" #resource-id flags @x,y (centre, % of screen); flags: c=clickable l=long e=editable k=checkable K=checked s=scrollable F=focused x=disabled p=password. Reply with ONLY compact JSON {"a":[actions]}. Actions: {"tap":"eN"} {"tap":{"x":..,"y":..}} {"long_press":"eN"} {"type":{"id":"eN","text":".."}} {"scroll":{"dir":"up|down|left|right"}} {"key":"back|home|enter"} {"open_app":"App Name"} {"wait":{"until":"stable"}} {"done":".."} {"escalate":".."}<|im_end|>
+<|im_start|>user
+{"subgoal":"Open the HelloTalk app","goal":"Open the HelloTalk app and start the food & drinks vocabulary in learning statistics ","last":[],"pkg":"com.memrise.android.memrisecompanion","n":9,"trunc":false}
+e1 btn c @7,9
+e2 other s @50,31
+e3 img #retryButton c @50,31
+e4 txt "hallo" @50,47
+e5 btn c @91,53
+e6 txt "ENGLISH (US)" @50,61
+e7 txt "hi" @50,64
+e8 btn "I already know this" c @50,71
+e9 btn "Continue" c @50,92<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+

@@ -72,25 +72,28 @@ class ModelViewTest {
     }
 
     @Test
-    fun promptIsTheTrainedTemplateCharacterForCharacter() {
+    fun theDumpIsTheRetiredV0TurnThatToV1Reads() {
         val small = state(UiNode("e8", "btn", "OK", "", "", 400, 500, 600, 560, "c"))
         val view = ModelView.of(small)
         val last = listOf(Json.parseToJsonElement("""{"open_app":"Settings"}"""))
-        val user = ModelPrompt.user("Tap OK", "Turn on \"Wi-Fi\"", last, view)
         assertEquals(
             """{"subgoal":"Tap OK","goal":"Turn on \"Wi-Fi\"","last":[{"open_app":"Settings"}],""" +
                 """"screen":{"pkg":"com.x","n":1,"trunc":false,"nodes":[{"id":"e1","r":"btn","t":"OK","b":[400,500,600,560],"f":"c"}]}}""",
-            user,
+            ModelPrompt.dump("Tap OK", "Turn on \"Wi-Fi\"", last, view).toString(),
         )
-        val prompt = ModelPrompt.build("SYSTEM TEXT", user)
-        assertEquals(
-            "<|im_start|>system\nSYSTEM TEXT<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
-            prompt,
-        )
-        assertTrue(prompt.startsWith(ModelPrompt.fixedPrefix("SYSTEM TEXT")))
-        // The part that stays the same between steps comes before the screen, for the model's cache.
-        assertTrue(user.indexOf("\"goal\"") < user.indexOf("\"screen\"") && user.indexOf("\"last\"") < user.indexOf("\"screen\""))
-        assertEquals(48, ModelPrompt.MAX_TOKENS)
+    }
+
+    @Test
+    fun aNarrowedViewKeepsTheWayBackToStableIds() {
+        val view = ModelView.of(screen)
+        val narrow = view.narrowed(listOf("e2", "e5"))
+        assertEquals(listOf("e1", "e2"), narrow.nodes.map { it.id })
+        assertEquals("e3", narrow.stableId("e1"))
+        assertEquals("e41", narrow.stableId("e2"))
+        assertNull(narrow.stableId("e3"))
+        assertEquals("e2", narrow.modelId("e41"))
+        assertNull(narrow.modelId("e17")) // dropped
+        assertEquals(listOf(Action.Tap(Target.Id("e41"))), narrow.parseOutput("""{"a":[{"tap":"e2"}]}"""))
     }
 
     @Test

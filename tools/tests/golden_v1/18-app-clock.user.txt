@@ -1,0 +1,16 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-clock screen and come back","last":[],"pkg":"com.android.deskclock","n":15,"trunc":false}
+e1 btn d="Alarm" c @11,9
+e2 txt d="Clock" @34,9
+e3 btn d="Timer" c @56,9
+e4 btn d="Stopwatch" c @79,9
+e5 btn d="More options" cl @95,8
+e6 txt "ALARM" #text1 @11,9
+e7 txt "CLOCK" #text1 @34,9
+e8 txt "TIMER" #text1 @56,9
+e9 txt "STOPWATCH" #text1 @79,9
+e10 list #cities l @50,54
+e11 txt "4:39 AM" #digital_clock @50,20
+e12 txt "MON, DEC 21" d="Monday, December 21" #date @50,29
+e13 btn d="Cities" #fab c @50,85
+e14 txt "Clock notifications are blocked" #snackbar_text @40,92
+e15 btn "CHANGE" #snackbar_action c @87,92

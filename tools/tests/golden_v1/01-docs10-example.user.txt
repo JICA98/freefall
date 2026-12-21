@@ -1,0 +1,10 @@
+{"subgoal":"Open the HelloTalk app","goal":"Open the HelloTalk app and start the food & drinks vocabulary in learning statistics ","last":[],"pkg":"com.memrise.android.memrisecompanion","n":9,"trunc":false}
+e1 btn c @7,9
+e2 other s @50,31
+e3 img #retryButton c @50,31
+e4 txt "hallo" @50,47
+e5 btn c @91,53
+e6 txt "ENGLISH (US)" @50,61
+e7 txt "hi" @50,64
+e8 btn "I already know this" c @50,71
+e9 btn "Continue" c @50,92

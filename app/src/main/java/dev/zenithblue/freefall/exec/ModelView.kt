@@ -19,10 +19,11 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * One screen as the executor model sees it (docs/09 §2), and the way back.
+ * One screen as the executor model sees it (docs/09 §2, docs/10), and the way back.
  *
  * The model was trained on ids that run `e1…eN` in reading order: nodes sorted by the top and
- * then the left of their bounds. The protocol's stable ids look the same (`e17`) but mean
+ * then the left of their bounds. The v1 prompt (docs/10, [PromptV1]) starts from this view,
+ * drops what does not fit and numbers what is left again ([narrowed]). The protocol's stable ids look the same (`e17`) but mean
  * something else, so every id that goes to the model or comes back from it is translated here.
  * The stable ids stay the only ids on the wire and in the dispatcher.
  *
@@ -42,7 +43,32 @@ class ModelView private constructor(
 
     fun modelId(stableId: String): String? = toModel[stableId]
 
-    /** `{"pkg":…,"n":N,"trunc":…,"nodes":[…]}` with the node keys `id r t d rid b f w` only. */
+    /**
+     * The same screen with only the elements [keep] (ids of this view, in the order wanted),
+     * numbered `e1…eK` again. The v1 prompt (docs/10) numbers its lines like this after it
+     * has dropped what did not fit; ids of the new view still map to the stable ids.
+     */
+    fun narrowed(keep: List<String>): ModelView {
+        val byId = nodes.associateBy { it.id }
+        val kept = ArrayList<UiNode>(keep.size)
+        val stable = HashMap<String, String>(keep.size * 2)
+        val model = HashMap<String, String>(keep.size * 2)
+        keep.forEachIndexed { i, old ->
+            val node = byId[old] ?: throw IllegalArgumentException("no element $old in this view")
+            val id = "e${i + 1}"
+            kept.add(node.copy(id = id))
+            val stableId = toStable.getValue(old)
+            stable[id] = stableId
+            model[stableId] = id
+        }
+        return ModelView(pkg, trunc, kept, stable, model)
+    }
+
+    /**
+     * `{"pkg":…,"n":N,"trunc":…,"nodes":[…]}` with the node keys `id r t d rid b f w` only: the
+     * screen in the retired v0 format (docs/09 §2). It is no longer sent to the model; it is
+     * what `tools/executor_v1/to_v1.py` reads, so the golden tests' inputs are in this form.
+     */
     fun screen(): JsonObject = buildJsonObject {
         put("pkg", pkg)
         put("n", n)
@@ -115,6 +141,15 @@ class ModelView private constructor(
                 toModel[entry.value.id] = modelId
             }
             return ModelView(state.pkg, state.trunc, nodes, toStable, toModel)
+        }
+
+        /**
+         * A view of nodes that already carry model ids, as they stand in a dump of [screen].
+         * For tests that start from such a dump; every id maps to itself.
+         */
+        internal fun ofModelNodes(pkg: String, trunc: Boolean, nodes: List<UiNode>): ModelView {
+            val same = nodes.associate { it.id to it.id }
+            return ModelView(pkg, trunc, nodes, same, same)
         }
 
         /** The text up to the stop marker, without the empty think block some builds echo. */
