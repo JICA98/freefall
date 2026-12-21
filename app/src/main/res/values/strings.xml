@@ -43,6 +43,8 @@
     <string name="run_benchmark">Run benchmark</string>
     <string name="export_logs">Export logs</string>
     <string name="section_timeline">Last 20 timeline entries</string>
+    <string name="section_model">On-device executor</string>
+    <string name="open_model">On-device model</string>
 
     <string name="bench_b1">B1 native · local · 100 ms</string>
     <string name="bench_b2">B2 native · local · 30 ms</string>

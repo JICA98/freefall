@@ -12,6 +12,7 @@ import dev.zenithblue.freefall.arbiter.TouchArbiter
 import dev.zenithblue.freefall.bench.LatencyLog
 import dev.zenithblue.freefall.log.Timeline
 import dev.zenithblue.freefall.net.ControllerClient
+import dev.zenithblue.freefall.exec.ExecutorHost
 import dev.zenithblue.freefall.net.LocalServer
 import dev.zenithblue.freefall.net.MessageRouter
 import dev.zenithblue.freefall.net.Protocol
@@ -46,6 +47,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
     val dispatcher = ActionDispatcher(this)
     val controller = ControllerClient(this)
     val local = LocalServer(this)
+    val executor = ExecutorHost(this)
     val latencyLog = LatencyLog(service)
     val notification = SessionNotification(service)
     val taskLog = TaskLog().also { it.load(settings.taskLog) }
@@ -69,7 +71,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
             overlay.setState(arbiter.state)
             notification.show(BAR_READY, arbiter.state)
             controller.connect()
-            if (settings.localServerEnabled) local.start()
+            local.sync(true)
+            executor.sync()
         } else {
             arbiter.stop("closed")
         }
@@ -94,6 +97,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         arbiter.removeListener(this)
         dispatcher.shutdown()
         controller.close()
+        executor.stop()
         local.stop()
         overlay.detach()
         notification.cancel()
@@ -109,7 +113,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
             settings.sessionOpen = true
             overlay.attach()
             controller.connect()
-            if (settings.localServerEnabled) local.start()
+            local.sync(true)
+            executor.sync()
             timeline.add("session", "opened")
         }
         arbiter.resumeByUser()
@@ -126,6 +131,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         overlay.detach()
         notification.cancel()
         controller.close()
+        executor.stop()   // unloads the model (docs/09 §3)
         local.stop()
         timeline.add("session", "closed from the $by")
     }
@@ -155,6 +161,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         if (arbiter.state != AgentState.RUNNING) arbiter.resumeByUser()
         taskLog.onUserText(text, System.currentTimeMillis())
         router.broadcast(Protocol.userText(text, now))
+        // With no planner connected, the on-device executor takes the request as it is.
+        if (executor.onUserText(text)) timeline.add(now, "exec", "the request went to the on-device executor as its subgoal")
         timeline.add(now, "bar", "user_text sent (${text.length} characters)")
     }
 
@@ -185,7 +193,8 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
         overlay.applySettings()
         if (!sessionOpen) return
         controller.connect()
-        if (settings.localServerEnabled) local.start() else local.stop()
+        executor.sync()
+        local.sync(true)
     }
 
     fun helloJson(): String {

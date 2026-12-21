@@ -11,6 +11,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import dev.zenithblue.freefall.Harness
+import dev.zenithblue.freefall.ui.Ui.show
 import dev.zenithblue.freefall.net.Protocol
 import dev.zenithblue.freefall.overlay.Palette
 
@@ -19,6 +20,7 @@ import dev.zenithblue.freefall.overlay.Palette
  * opens. Every change is saved at once and reaches the running service at once.
  */
 class SettingsActivity : Activity() {
+    private lateinit var executorLine: android.widget.TextView
     private lateinit var settings: Settings
     private lateinit var developerButton: Button
 
@@ -54,11 +56,14 @@ class SettingsActivity : Activity() {
         }
 
         Ui.section(page, "Executor")
-        Ui.caption(page, "Where the model that picks each step runs. The on-device model is not installed yet, so a controller decides for now.")
+        Ui.caption(page, "Where the model that picks each step runs. On-device needs the model file on this phone; Auto uses it when it is there, and a controller otherwise.")
         Ui.choice(page, listOf("device" to "On-device", "cloud" to "Cloud", "auto" to "Auto"), settings.executor) {
             settings.executor = it
             apply()
+            executorLine.show(executorText())
         }
+        executorLine = Ui.caption(page, executorText())
+        Ui.button(page, "On-device model", top = 2) { startActivity(Intent(this, ModelActivity::class.java)) }
 
         Ui.section(page, "Reply style")
         val sizeLabel = Ui.body(page, "")
@@ -150,6 +155,14 @@ class SettingsActivity : Activity() {
     private fun apply() {
         Harness.instance?.applySettings()
     }
+
+    override fun onResume() {
+        super.onResume()
+        executorLine.show(executorText())
+    }
+
+    /** Model name and the last step's time, when there is one (docs/09 §3). */
+    private fun executorText(): String = Harness.instance?.executor?.line() ?: "Freefall is not running."
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {

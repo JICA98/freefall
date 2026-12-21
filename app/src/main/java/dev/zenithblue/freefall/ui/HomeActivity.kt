@@ -127,7 +127,7 @@ class HomeActivity : Activity() {
     }
 
     private fun executorLine(): String =
-        "On-device executor: not installed yet (setting: ${settings.executor})"
+        "Executor: " + (Harness.instance?.executor?.line() ?: "starts with the accessibility service")
 
     private fun taskLines(log: TaskLog): String {
         val list = log.tasks()

@@ -94,6 +94,41 @@ class ModelView private constructor(
         listOf(Action.Escalate("model output: not JSON"))
     }
 
+    /** What [parse] makes of the model's answer. */
+    class Parsed(
+        /** The actions on stable ids, ready for an `act` message. */
+        val wire: JsonArray,
+        /** The same actions as the model wrote them, for the next prompt's `last`. */
+        val asWritten: List<JsonElement>,
+        /** The action names, in order. */
+        val names: List<String>,
+        /** Set when the answer was unusable and [wire] is one `escalate`. */
+        val error: String?,
+    )
+
+    /** Like [parseOutput], and keeps the JSON: an executor sends actions on, it does not run them. */
+    fun parse(text: String): Parsed {
+        try {
+            val root = Json.parseToJsonElement(clip(text)) as? JsonObject ?: fail("output is not an object")
+            if (root.size != 1 || "a" !in root) fail("output must be {\"a\":[…]}")
+            val list = root["a"] as? JsonArray ?: fail("\"a\" must be an array")
+            val wire = buildJsonArray { for (a in list) add(toStableIds(a)) }
+            val actions = ActionParser.parseBatch(wire)
+            return Parsed(wire, list.toList(), actions.map { it.name }, null)
+        } catch (e: BadActionException) {
+            return unusable("model output: ${e.message}")
+        } catch (e: SerializationException) {
+            return unusable("model output: not JSON")
+        } catch (e: IllegalArgumentException) {
+            return unusable("model output: not JSON")
+        }
+    }
+
+    private fun unusable(why: String): Parsed {
+        val escalate = buildJsonObject { put("escalate", why) }
+        return Parsed(buildJsonArray { add(escalate) }, listOf(escalate), listOf("escalate"), why)
+    }
+
     /** One of the model's actions with its ids turned into stable ids. For `last` use [toModelIds]. */
     fun toStableIds(action: JsonElement): JsonElement = mapIds(action) { id ->
         toStable[id] ?: fail("no element $id on this screen")

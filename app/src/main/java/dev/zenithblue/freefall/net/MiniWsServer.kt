@@ -28,6 +28,11 @@ class MiniWsServer(
     /** When not empty, clients must pass it as `?token=` or `Authorization: Bearer`. */
     private val token: () -> String,
     private val listener: Listener,
+    /**
+     * When set, this alone decides who may connect, given the token the client presented
+     * (null when it presented none), and [token] is not looked at.
+     */
+    private val allow: ((String?) -> Boolean)? = null,
 ) {
     interface Listener {
         fun onOpen(conn: Conn) {}
@@ -193,13 +198,14 @@ class MiniWsServer(
         // Browsers always send Origin; no web page should be able to drive the phone.
         if (headers.containsKey("origin")) return reject(out, "403 Forbidden")
 
-        val want = token()
-        if (want.isNotEmpty()) {
-            val got = queryParam(parts[1], "token")
-                ?: headers["authorization"]?.removePrefix("Bearer ")?.trim()
-            if (got == null || !MessageDigest.isEqual(got.toByteArray(), want.toByteArray())) {
-                return reject(out, "401 Unauthorized")
-            }
+        val got = queryParam(parts[1], "token")
+            ?: headers["authorization"]?.removePrefix("Bearer ")?.trim()
+        val rule = allow
+        if (rule != null) {
+            if (!rule(got)) return reject(out, "401 Unauthorized")
+        } else {
+            val want = token()
+            if (want.isNotEmpty() && (got == null || !sameToken(got, want))) return reject(out, "401 Unauthorized")
         }
         val response = "HTTP/1.1 101 Switching Protocols\r\n" +
             "Upgrade: websocket\r\n" +
@@ -281,6 +287,9 @@ class MiniWsServer(
     }
 
     companion object {
+        /** Compares without giving away, by timing, how much of a guess was right. */
+        fun sameToken(got: String, want: String): Boolean = MessageDigest.isEqual(got.toByteArray(), want.toByteArray())
+
         const val OP_CONT = 0x0
         const val OP_TEXT = 0x1
         const val OP_BINARY = 0x2

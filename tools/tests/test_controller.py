@@ -130,6 +130,32 @@ STATE = {
     ],
 }
 
+class ExecutorCommandsTest(unittest.TestCase):
+    def test_subgoal_for_the_on_device_executor(self):
+        ids = c.Ids()
+        self.assertEqual(
+            c.parse_command("subgoal Open Display settings | Turn on dark theme", ids),
+            {"v": 1, "type": "subgoal", "sg": "s1", "subgoal": "Open Display settings", "goal": "Turn on dark theme"},
+        )
+        self.assertEqual(
+            c.parse_command("subgoal Open Display", ids),
+            {"v": 1, "type": "subgoal", "sg": "s2", "subgoal": "Open Display", "goal": "Open Display"},
+        )
+        with self.assertRaises(c.CommandError):
+            c.parse_command("subgoal", ids)
+        with self.assertRaises(c.CommandError):
+            c.parse_command("subgoal | only a goal", ids)
+
+    def test_executor_messages_are_described(self):
+        screen = c.Screen()
+        step = {"type": "exec_step", "sg": "s1", "step": 2, "prompt_tokens": 730, "cached_tokens": 726, "prefill_ms": 80.2,
+                "generate_ms": 412.0, "total_ms": 655.1, "ok": True, "out": '{"a":[{"tap":"e3"}]}'}
+        text = c.describe(step, screen)
+        for part in ("step 2 of s1", "730 prompt tokens", "726 cached", "prefill 80.2 ms", "total 655.1 ms", '{"a":[{"tap":"e3"}]}'):
+            self.assertIn(part, text)
+        self.assertIn("refused", c.describe({**step, "ok": False}, screen))
+        self.assertIn("ready", c.describe({"type": "exec_status", "state": "ready", "detail": "4 threads", "model": "m"}, screen))
+
 
 class ScreenTest(unittest.TestCase):
     def test_state_then_diff(self):

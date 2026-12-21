@@ -61,6 +61,11 @@
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
+            android:name=".ui.ModelActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+
+        <activity
             android:name=".ui.BenchActivity"
             android:exported="false"
             android:label="@string/bench_title"
@@ -94,6 +99,12 @@
         <receiver
             android:name=".notify.SessionNotification$Receiver"
             android:exported="false" />
+
+        <!-- The on-device executor's model lives in a process of its own (docs/09 §3). -->
+        <service
+            android:name=".exec.ExecutorService"
+            android:exported="false"
+            android:process=":executor" />
 
         <service
             android:name=".capture.ProjectionService"

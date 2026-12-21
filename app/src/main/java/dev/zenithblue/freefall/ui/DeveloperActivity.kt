@@ -47,6 +47,7 @@ class DeveloperActivity : Activity() {
     private lateinit var tvAgent: TextView
     private lateinit var tvTimeline: TextView
     private lateinit var btnCapture: Button
+    private lateinit var tvModel: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +147,8 @@ class DeveloperActivity : Activity() {
             startActivity(Intent(this, BenchActivity::class.java))
         }
         findViewById<Button>(R.id.btnExport).setOnClickListener { exportLogs() }
+        tvModel = findViewById(R.id.tvModel)
+        findViewById<Button>(R.id.btnModel).setOnClickListener { startActivity(Intent(this, ModelActivity::class.java)) }
     }
 
     override fun onResume() {
@@ -202,8 +205,10 @@ class DeveloperActivity : Activity() {
             tvLocal.show("")
             tvAgent.show("Agent: service is off")
             tvTimeline.show("")
+            tvModel.show("Freefall is not running.")
         } else {
             tvService.show("On")
+            tvModel.show(h.executor.line())
             tvOverlay.show("Overlay: ${h.overlay.status}")
             tvConn.show("Connection: ${h.controller.status}")
             tvLocal.show("Local server: ${h.local.status}" + if (h.local.clients > 0) " · ${h.local.clients} client(s)" else "")

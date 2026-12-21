@@ -18,8 +18,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The checks that need the executor's 812 MB model run together with the device job.
+      WITH_MODEL: ${{ github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'device-test') || contains(github.event.pull_request.labels.*.name, 'device-test-quick') || contains(github.event.pull_request.labels.*.name, 'device-test-ui')) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # llama.cpp for the on-device executor (docs/09 §3), pinned in third_party/.
+          submodules: true
 
       - uses: actions/setup-java@v4
         with:
@@ -28,8 +34,39 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # llama.cpp is most of the build time; its compiled objects are kept between runs.
+      - name: Install ccache
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+
+      - name: Keep compiled native objects between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('.gitmodules', 'app/src/main/cpp/CMakeLists.txt', 'app/build.gradle.kts') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ hashFiles('.gitmodules', 'app/src/main/cpp/CMakeLists.txt', 'app/build.gradle.kts') }}-
+            ccache-${{ runner.os }}-
+
+      # x86_64 as well as arm64, so that the same APK runs on the emulator of the device job.
       - name: Build the debug APK and run the unit tests
-        run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+        env:
+          FF_CCACHE: "1"
+        run: ./gradlew --no-daemon -Pff.abis=arm64-v8a,x86_64 assembleDebug testDebugUnitTest
+
+      - name: Test the executor's native engine on this machine with a 1 MB model
+        run: tools/native_test.sh
+
+      # The executor's own model (docs/10), 812 MB from Hugging Face, kept between runs.
+      - name: Keep the executor's model between runs
+        if: env.WITH_MODEL == 'true'
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: ff-exec-q35-08b-v1-Q8_0-5b8c47342d13
+
+      - name: Test the engine with the executor's own model and real prompts
+        if: env.WITH_MODEL == 'true'
+        run: tools/native_test.sh --model models/ff-exec-q35-08b-v1-Q8_0.gguf
 
       - name: Upload the debug APK
         uses: actions/upload-artifact@v4
@@ -96,6 +133,21 @@ jobs:
       - name: Install what the test script needs (Pillow only scales the UI screenshots down)
         run: python -m pip install websockets pillow
 
+      # The executor's own model (docs/10), 812 MB from Hugging Face, kept between runs. When it
+      # cannot be fetched, a 1 MB stand-in still shows that the executor's process, JNI and logging work.
+      - name: Keep the executor's model between runs
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: ff-exec-q35-08b-v1-Q8_0-5b8c47342d13
+
+      - name: Fetch the model for the executor check
+        run: |
+          mkdir -p models
+          tools/fetch_executor_model.sh models/ff-exec-q35-08b-v1-Q8_0.gguf \
+            || curl -fsSL -o models/stand-in.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf \
+            || true
+
       - name: Let the runner use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -114,11 +166,13 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 3072M
+          # Room for the executor's 812 MB model, which is pushed and then copied into the app.
+          disk-size: 6000M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             adb shell settings put global hide_error_dialogs 1
-            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
+            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --exec-model "$(ls models/ff-exec-q35-08b-v1-Q8_0.gguf 2>/dev/null || echo models/stand-in.gguf)" --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
 
       - name: Upload the reports, logs and screenshots
         if: always()
