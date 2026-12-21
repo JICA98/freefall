@@ -8,7 +8,8 @@ With no adb and no root the app can:
 2. execute **actions** by element id (or coordinates) sent by a controller;
 3. **pause the moment you touch the screen** (the user always wins);
 4. talk to a remote controller over **one WebSocket**, and optionally serve the same protocol on `ws://127.0.0.1:8765`;
-5. run a built-in **latency benchmark** and export per-stage timings as CSV.
+5. run a built-in **latency benchmark** and export per-stage timings as CSV;
+6. show what the agent does and take requests through a floating **command bar** (docs/08): a visible finger, drawings on the screen, a review sheet before risky actions, Stop from the bar, the notification and a Quick Settings tile.
 
 The full design is in [`docs/`](docs/README.md). Where the code differs from the spec, and what has not been tested on a device, is in [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md).
 
@@ -27,24 +28,34 @@ CI (`.github/workflows/android.yml`) runs the same command on every pull request
 
 ## Set up on a phone or emulator (Android 9+; the spec targets Android 14–16)
 
-1. Install the debug APK and open **Freefall**.
-2. Tap **Open accessibility settings** and turn on **Freefall agent**. Android shows its standard warning for accessibility services: this one can read the screen and act on it, which is its purpose. A small pill "Running" appears at the top of the screen.
-3. On your computer start the reference controller (below).
-4. In the app enter the controller URL, for example `ws://192.168.1.10:8765` (your computer's LAN address), an optional token, and tap **Save and connect**. "Connection: connected" appears.
+1. Install the debug APK and open **Freefall**. Four cards take you through the setup.
+2. On the second card tap **Open accessibility settings** and turn on **Freefall agent**. Android shows its standard warning for accessibility services: this one can read the screen and act on it, which is its purpose. If the switch is greyed out (Android 13+ does that for an APK that did not come from a store), the card shows how to allow it once under App info.
+3. The microphone and notification cards can be skipped. Voice input is not finished: the bar shows a listening state and records nothing.
+4. The **command bar** appears at the top edge of the screen. You can add the **Freefall** tile to Quick Settings to open it from anywhere.
+5. On your computer start the reference controller (below).
+6. In the app open **Settings**, switch on **Show developer options**, open **Developer**, enter the controller URL, for example `ws://192.168.1.10:8765` (your computer's LAN address), an optional token, and tap **Save and connect**.
 
 The app opens no other network connection. The URL and token are stored in the app's private storage and nowhere in this repo.
 
-### What the pill means
+### The command bar
 
-| Pill | Meaning |
+The bar floats over every app. Collapsed it is a small capsule with a status dot; a tap expands it, and you can drag it to another edge. Screenshots of every state are in [`docs/ui/`](docs/ui/README.md).
+
+| Bar | Meaning |
 |---|---|
-| Running · 180 ms | The agent accepts actions. The number is the last action's time from receipt to done. |
-| Paused, tap to resume | You touched the screen or pressed a key. Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
-| Stopped, tap to open Freefall | Emergency stop: **press volume down twice within a second**. Only you can restart it, with "Set to Running" in the app. |
+| Ready, or a status line while it works | The agent accepts actions. Expanded: a field to type a request, a mic button, the agent's reply, and a menu with Settings and Close Freefall. While it works a square **Stop** button shows. |
+| Paused – you're in control | You touched the screen or pressed a key. Queued actions were dropped. **Resume** on the bar continues, and the controller may send `resume` two seconds after your last touch. |
+| Stopped | You pressed Stop on the bar, on the notification or on the tile, or **pressed volume down twice within a second**. Only you can restart it: **Start** on the bar, a new request typed into it, or Start Freefall in the app. |
+
+- **Typing into the bar does not pause the agent. Touching the app does**, also while the keyboard is up.
+- The agent's actions are drawn: a dot moves to where it taps, with a ripple, a ring for a long press and a trail for a swipe. Settings → Action speed picks Fast (no animation), Balanced or Deliberate (the agent waits for the finger).
+- A planner can draw on the screen (circle, arrow, note, pointer, freehand path) to show you something instead of doing it. Every drawing has an X.
+- Before a risky tap a sheet asks, with a countdown: **Do it** or **Cancel**.
+- While Freefall is open it keeps one notification with **Stop** and **Close**. Close Freefall takes the bar away and disconnects; the accessibility service stays on until you switch it off in system settings.
 
 After you touch the phone the agent is paused until someone resumes it. So a session with the controller usually starts with `resume`.
 
-Only a real touch on the screen or a hardware key pauses the agent. Pages that change by themselves (a live web page, a carousel) do not. The switch "Also treat clicks and scrolls that apps report as my activity" is off by default; switched on, a click or scroll that an app reports while the agent is not acting pauses it too.
+Only a real touch on the screen or a hardware key pauses the agent. Pages that change by themselves (a live web page, a carousel) do not. The switch "Also treat clicks and scrolls that apps report as my activity" (on the Developer screen) is off by default; switched on, a click or scroll that an app reports while the agent is not acting pauses it too.
 
 ## Reference controller
 
@@ -66,12 +77,22 @@ open com.android.settings               url https://example.com
 open Gmail         (an app by the name on its launcher icon)
 wait 500           wait stable          done "Dark theme is off"
 tap e14 ; wait stable ; key back        (one batch, up to 8 actions)
-state    show    frame    highlight e9    say "Turning off dark theme"
+state    show    frame    highlight e9
+say "Turning off dark theme"            say " and more" stream   (append to the reply on the bar)
+status "Step 2 of 4"                    notice "20% of this week's usage" 20000
+draw circle e9 "Tap here"               draw pointer e22          draw arrow 500 300 e14
+draw note 120 700 Dark theme is here    draw note e9 Under Display
+draw path 100 100 140 120 180 160       clear d1 d2               clear   (every drawing)
+demo     (the UI demo: status, a streamed reply, a circle on the first switch, a tap on it, a note, a notice)
 dump     (debug builds: saves the raw accessibility tree behind the state to logs/)
 confirm a18 0 yes    resume    stop    bench native 30
 ```
 
+What you type into the bar on the phone arrives as `user_text` and is printed. `draw` names each drawing itself (`d1`, `d2`, …) and prints the name.
+
 Other modes:
+
+- `python tools/controller.py serve --demo` plays the demo once as soon as the app connects, so the whole UI can be seen without a planner. Open a screen with a switch first, for example Settings → Display. `task` and `connect` take `--demo` too.
 
 - `python tools/controller.py bench --n 30` runs the remote benchmark (B3) and prints median and p90.
 - `python tools/controller.py task --run dark-theme` is `serve` plus a log of every message with wall-clock time in `logs/dark-theme.jsonl`, for timing a real task against the 2026-12-19 baseline.
@@ -132,7 +153,9 @@ python tools/device_test.py --apk app/build/outputs/apk/debug/app-debug.apk --ou
 
 It reports only what it saw: a check it could not carry out is "unverified", and the benchmark table holds only rows the app sent. Two things are done through adb because they need a person otherwise, and the summary says so: screen-capture consent (`appops set … PROJECT_MEDIA allow`), and, when the tap-through of the system settings does not complete, switching the accessibility service on.
 
-In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 15 billed runner minutes with 30 trials. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+In CI the same script runs on an Android 14 emulator in the `device` job of `.github/workflows/android.yml`. The job is off by default because it takes about 15 billed runner minutes with 30 trials. Put the label **`device-test`** on a pull request to run it (30 trials per benchmark run), or **`device-test-quick`** (5 trials), or **`device-test-ui`** (5 trials, and a tour of the UI in light and dark whose screenshots are printed into the job log); take the label off to keep later pushes cheap. Results are in the job summary and in the `device-test-results` artifact. A hosted CI machine with software graphics is much slower than a phone, so read its timings as an upper bound.
+
+The docs/08 UI ran there with `device-test-ui` (run 50679975201, commit `deb71b4`, 2026-12-20, 11 minutes): every "must" check passed, the UI checks are listed in [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md#what-ran-on-a-device-and-what-did-not), and the pictures in [`docs/ui/`](docs/ui/README.md) are from that run.
 
 ### Results of the emulator run (2026-12-20)
 
@@ -157,7 +180,7 @@ How to read it:
 ## Safety
 
 - **Confirm:** a tap whose target, an ancestor, or a neighbour in the same row says send, pay, buy, purchase, order, checkout, delete, remove, uninstall, transfer, post, publish, share, call or subscribe (`res/raw/safety_rules.json`) shows a sheet with a 3 s countdown. You can allow or cancel; the controller can approve with `confirm`. With no approval the action is cancelled.
-- **Block:** typing into a password field, and any action inside a package on your denylist (edit it in the app).
+- **Block:** typing into a password field, and any action inside a package on your list of blocked apps (Settings).
 - **Screen capture** happens only after you allow it for the session, and only when the controller sends `get_frame`.
 - The **local server** is off by default and listens on 127.0.0.1 only. Set a token before you switch it on: without one, any app on the phone could connect to it.
 
@@ -172,11 +195,14 @@ app/src/main/java/dev/zenithblue/freefall/
   safety/   SafetyGateT1, ConfirmCoordinator
   net/      Protocol, ControllerClient, LocalServer, MiniWsServer, MessageRouter
   capture/  FrameCapture, ProjectionService
-  overlay/  OverlayController (pill, touch watcher, confirm sheet), OverlayView
+  overlay/  OverlayController (bar, touch watcher, review sheet, drawings), CommandBarView, OverlayView (finger and drawings),
+            Drawings, FingerPlan, BarModel, Palette
+  notify/   SessionNotification (Stop and Close)
+  task/     TaskLog (the last tasks on Home)
   exec/     ModelView, PromptV1, ModelPrompt (the executor model's prompt, docs/10)
   bench/    ReactBench, DummyExecutor, BenchStats, LatencyLog
   log/      Timeline
-  ui/       MainActivity, BenchActivity, Settings
+  ui/       HomeActivity, OnboardingActivity, SettingsActivity, DeveloperActivity, FreefallTileService, BenchActivity, Settings
 app/src/main/assets/action.schema.json   JSON Schema of the action grammar
 tools/controller.py                       reference controller
 tools/executor_v1/                        to_v1.py (reference converter of the prompt format), make_golden.py

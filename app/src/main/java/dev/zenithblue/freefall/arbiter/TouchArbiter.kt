@@ -120,6 +120,9 @@ class TouchArbiter(
     }
 
     /** A real touch outside our own windows, or ([cause] = "key") a hardware key. */
+    /** True when a touch at [tNs] is one of the agent's own (a gesture or click in flight), not the user's. */
+    fun isOwnTouch(tNs: Long): Boolean = synchronized(this) { tNs in touchMaskFromNs..touchMaskUntilNs }
+
     fun onUserTouch(tNs: Long, cause: String = "touch") {
         val masked = synchronized(this) { tNs in touchMaskFromNs..touchMaskUntilNs }
         if (!masked) userActivity(tNs, cause)

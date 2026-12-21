@@ -23,8 +23,12 @@ import dev.zenithblue.freefall.capture.FrameCapture
 import dev.zenithblue.freefall.capture.ProjectionService
 import java.io.File
 
-/** The one setup and status screen (spec 03 §13). */
-class MainActivity : Activity() {
+/**
+ * Everything the M1 main screen had (spec 03 §13), now behind the Developer switch in
+ * Settings (docs/08 §8): controller, local server, event pause, debounce, capture, benchmark,
+ * logs and the timeline.
+ */
+class DeveloperActivity : Activity() {
     private lateinit var settings: Settings
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = object : Runnable {
@@ -46,7 +50,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        setContentView(R.layout.activity_developer)
+        actionBar?.setDisplayHomeAsUpEnabled(true)
         settings = Settings(this)
 
         tvService = findViewById(R.id.tvService)
@@ -146,6 +151,14 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         handler.post(refresh)
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) {
+            finish()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     override fun onPause() {

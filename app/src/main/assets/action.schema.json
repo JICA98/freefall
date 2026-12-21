@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/JICA98/freefall/app/src/main/assets/action.schema.json",
   "title": "Freefall action v1",
-  "description": "One action of the app/controller protocol (docs/04-protocol.md). Exactly one key per object. This is also the executor's output grammar in later milestones. Kept in step with act/ActionParser.kt.",
+  "description": "One action of the app/controller protocol (docs/04-protocol.md). Exactly one key per object. This is also the executor's output grammar in later milestones. Kept in step with act/ActionParser.kt. The definition draw_item is not an action: it is one item of the `draw` message (docs/08 §4), kept here next to the action grammar and in step with net/Protocol.kt.",
   "type": "object",
   "minProperties": 1,
   "maxProperties": 1,
@@ -80,6 +80,47 @@
           "additionalProperties": false,
           "required": ["x", "y"],
           "properties": { "x": { "$ref": "#/$defs/coord" }, "y": { "$ref": "#/$defs/coord" } }
+        }
+      ]
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": { "x": { "$ref": "#/$defs/coord" }, "y": { "$ref": "#/$defs/coord" } }
+    },
+    "draw_item": {
+      "type": "object",
+      "required": ["did", "kind"],
+      "properties": {
+        "did": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,32}$" },
+        "kind": { "enum": ["circle", "arrow", "note", "pointer", "path"] },
+        "target": { "$ref": "#/$defs/id" },
+        "at": { "$ref": "#/$defs/point" },
+        "from": { "$ref": "#/$defs/point" },
+        "label": { "type": "string" },
+        "text": { "type": "string" },
+        "pts": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 200,
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/coord" } }
+        },
+        "closed": { "type": "boolean", "default": false },
+        "ms": { "type": "integer", "minimum": 0, "default": 0 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["circle", "arrow", "pointer"] } } },
+          "then": { "anyOf": [{ "required": ["target"] }, { "required": ["at"] }] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "note" } } },
+          "then": { "required": ["text"], "anyOf": [{ "required": ["target"] }, { "required": ["at"] }] }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "path" } } },
+          "then": { "required": ["pts"] }
         }
       ]
     }

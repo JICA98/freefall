@@ -85,11 +85,18 @@ class FreefallA11yService : AccessibilityService() {
         if (BuildConfig.DEBUG) Log.i(Harness.LOG_TAG, "key: ${KeyEvent.keyCodeToString(event.keyCode)} down")
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             h.arbiter.onVolumeDown(now)
-        } else if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP) {
-            // Any other hardware key is the user doing something.
+        } else if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && !h.overlay.typing) {
+            // Any other hardware key is the user doing something, unless they are typing into
+            // our own bar: that is talking to the agent, not taking over the app (docs/08 §2).
             h.arbiter.onUserTouch(now, "key")
         }
         return false // never swallow the user's keys
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Light or dark, or a rotation: the bar and the drawings follow.
+        harness?.overlay?.applySettings()
     }
 
     override fun onInterrupt() {
@@ -165,6 +172,8 @@ class FreefallA11yService : AccessibilityService() {
                 SystemClock.elapsedRealtimeNanos()
             }
             val sent = h.hub.publish(built)
+            // Drawings follow their elements, and the bar learns where the keyboard is.
+            h.overlay.onState(built.state)
             // No entry for our own screens: the main screen shows the timeline, so logging its
             // states would change the screen, which would build another state, and so on.
             if (sent != StateHub.Sent.NONE && built.state.pkg != packageName) {

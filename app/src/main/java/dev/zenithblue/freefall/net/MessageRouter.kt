@@ -31,6 +31,10 @@ class MessageRouter(private val h: Harness) {
         when (val m = Protocol.parseInbound(text)) {
             is Inbound.Act -> {
                 ReactBench.onActReceived(tRecvNs)
+                // For the home screen's list of tasks: every action asked for is one step.
+                val nowMs = System.currentTimeMillis()
+                for (a in m.actions) h.taskLog.onAction(a.name, nowMs)
+                if (m.actions.any { it.name == "done" || it.name == "escalate" }) h.settings.taskLog = h.taskLog.save()
                 h.dispatcher.submit(ActionDispatcher.Batch(m.aid, m.seq, m.actions, tRecvNs))
             }
             is Inbound.BadAct -> {
@@ -50,7 +54,8 @@ class MessageRouter(private val h: Harness) {
                 }
             }
             is Inbound.GetFrame -> thread(name = "ff-frame", isDaemon = true) {
-                val frame = FrameCapture.capture(m.maxSide)
+                // Our own bar, finger and drawings are taken off the screen for this one frame.
+                val frame = h.overlay.hiddenForCapture { FrameCapture.capture(m.maxSide) }
                 broadcast(
                     if (frame == null) {
                         Protocol.frameError(m.req, if (FrameCapture.ready) "capture_failed" else "no_consent")
@@ -69,7 +74,14 @@ class MessageRouter(private val h: Harness) {
                     h.overlay.highlight(r, m.ms.toLong())
                 }
             }
-            is Inbound.Say -> h.overlay.say(m.text)
+            is Inbound.Say -> h.overlay.say(m.text, m.stream)
+            is Inbound.Status -> h.overlay.status(m.text)
+            is Inbound.Notice -> h.overlay.notice(m.text, m.ms)
+            is Inbound.Draw -> {
+                h.overlay.draw(m.items)
+                h.timeline.add(tRecvNs, "net", "draw: ${m.items.joinToString(", ") { it.did + " " + it.kind.wire }}")
+            }
+            is Inbound.Clear -> h.overlay.clear(m.dids)
             is Inbound.Confirm -> h.confirm.onController(m.aid, m.i, m.ok)
             Inbound.Resume -> {
                 // A refused resume is answered by repeating the current state of the agent.

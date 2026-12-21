@@ -8,6 +8,7 @@ The app connects OUT to this script over one WebSocket. Needs Python 3.11+ and t
   python tools/controller.py bench --n 30               remote benchmark (docs/05, run B3)
   python tools/controller.py task  --port 8765          like serve, logs every message to logs/<run>.jsonl
   python tools/controller.py connect --url ws://127.0.0.1:8765   talk to the app's local server instead
+  python tools/controller.py serve --demo               play the UI demo of docs/08 §12 once the app connects
 
 REPL commands (several actions can share one batch with " ; " between them):
   tap e14 | tap 500 620          long e14 | long 500 620
@@ -19,6 +20,10 @@ REPL commands (several actions can share one batch with " ; " between them):
   state | show | frame [672] | highlight e9 [800] | say "text"
   confirm a18 0 yes|no | resume | stop | bench [native|webview] [n]
   dump                           (debug builds: save the raw accessibility tree to logs/raw-*.json)
+  status "Step 2 of 4"           say "text" stream (append to the reply)     notice "text" [ms]
+  draw circle e9 [label]         draw pointer e22          draw arrow [x y] e14
+  draw note 120 700 text         draw note e9 text         draw path 100 100 140 120 180 160 [closed]
+  clear [d1 d2]                  (no ids = every drawing)   demo (the docs/08 §12 script)
   raw {"v":1,...} | help | quit
 """
 from __future__ import annotations
@@ -124,6 +129,54 @@ def parse_action(tokens: list[str]) -> dict:
     raise CommandError(f"unknown action '{cmd}'")
 
 
+def _draw_item(args: list[str], ids: "Ids") -> dict:
+    """`draw <kind> …` -> one item of a draw message (docs/04, drawings)."""
+    usage = "draw takes: circle <id> [label] | pointer <id> | arrow [x y] <id> | note <x y | id> <text> | path x y x y … [closed]"
+    if not args:
+        raise CommandError(usage)
+    kind, rest = args[0], args[1:]
+
+    def point(a: str, b: str) -> dict:
+        if not (a.isdigit() and b.isdigit()) or int(a) > 1000 or int(b) > 1000:
+            raise CommandError("coordinates are 0–1000")
+        return {"x": int(a), "y": int(b)}
+
+    item: dict = {"did": ids.did(), "kind": kind}
+    if kind in ("circle", "pointer"):
+        if not rest or not _is_id(rest[0]):
+            raise CommandError(usage)
+        item["target"] = rest[0]
+        if kind == "circle" and len(rest) > 1:
+            item["label"] = " ".join(rest[1:])
+    elif kind == "arrow":
+        if len(rest) == 3 and _is_id(rest[2]):
+            item["from"] = point(rest[0], rest[1])
+            item["target"] = rest[2]
+        elif len(rest) == 1 and _is_id(rest[0]):
+            item["target"] = rest[0]
+        else:
+            raise CommandError(usage)
+    elif kind == "note":
+        if len(rest) >= 2 and _is_id(rest[0]):
+            item["target"] = rest[0]
+            item["text"] = " ".join(rest[1:])
+        elif len(rest) >= 3:
+            item["at"] = point(rest[0], rest[1])
+            item["text"] = " ".join(rest[2:])
+        else:
+            raise CommandError(usage)
+    elif kind == "path":
+        closed = bool(rest) and rest[-1] == "closed"
+        nums = rest[:-1] if closed else rest
+        if len(nums) < 4 or len(nums) % 2 or not all(n.isdigit() and int(n) <= 1000 for n in nums):
+            raise CommandError(usage)
+        item["pts"] = [[int(nums[i]), int(nums[i + 1])] for i in range(0, len(nums), 2)]
+        item["closed"] = closed
+    else:
+        raise CommandError(usage)
+    return item
+
+
 ACTION_WORDS = {
     "tap", "long", "long_press", "type", "scroll", "swipe", "key", "open", "open_app", "url",
     "open_url", "wait", "done", "escalate",
@@ -136,6 +189,11 @@ class Ids:
     def __init__(self) -> None:
         self.a = 0
         self.f = 0
+        self.d = 0
+
+    def did(self) -> str:
+        self.d += 1
+        return f"d{self.d}"
 
     def aid(self) -> str:
         self.a += 1
@@ -195,7 +253,24 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
             raise CommandError("highlight takes an element id [ms]")
         return {"v": V, "type": "highlight", "id": args[0], "ms": int(args[1]) if len(args) > 1 else 800}
     if cmd == "say":
+        # A last word "stream" appends to the reply on the bar instead of replacing it.
+        if len(args) > 1 and args[-1] == "stream":
+            return {"v": V, "type": "say", "text": " ".join(args[:-1]), "stream": True}
         return {"v": V, "type": "say", "text": " ".join(args)}
+    if cmd == "status":
+        if not args:
+            raise CommandError("status takes a text")
+        return {"v": V, "type": "status", "text": " ".join(args)}
+    if cmd == "notice":
+        if not args:
+            raise CommandError("notice takes a text [ms]")
+        if len(args) > 1 and args[-1].isdigit():
+            return {"v": V, "type": "notice", "text": " ".join(args[:-1]), "ms": int(args[-1])}
+        return {"v": V, "type": "notice", "text": " ".join(args)}
+    if cmd == "draw":
+        return {"v": V, "type": "draw", "items": [_draw_item(args, ids)]}
+    if cmd == "clear":
+        return {"v": V, "type": "clear", "dids": args} if args else {"v": V, "type": "clear"}
     if cmd == "confirm":
         if len(args) != 3 or args[2] not in ("yes", "no", "ok", "true", "false"):
             raise CommandError("confirm takes <aid> <index> yes|no")
@@ -301,6 +376,16 @@ def describe(msg: dict, screen: Screen) -> str:
         if "err" in msg:
             return f"frame {msg.get('req')}: {msg['err']}"
         return f"frame {msg.get('req')}: {msg.get('w')}x{msg.get('h')} jpeg, {len(msg.get('jpeg_b64', '')) * 3 // 4} bytes"
+    if t == "user_text":
+        return f"the user typed: {msg.get('text')}"
+    if t == "user_voice":
+        return f"microphone {msg.get('state')}"
+    if t == "draw_closed":
+        return f"drawing {msg.get('did')} closed by the {msg.get('by')}"
+    if t == "draw_gone":
+        return f"drawing {msg.get('did')} gone: {msg.get('why')}"
+    if t == "reset_memory":
+        return "the user asked to reset memory"
     if t == "raw":
         return f"raw tree of #{msg.get('seq')}: {len(msg.get('dump', {}).get('windows', []))} window(s)"
     if t == "hello":
@@ -366,6 +451,8 @@ class Link:
         self.ids = Ids()
         self.frames = 0
         self.log = open(log_path, "a", encoding="utf-8") if log_path else None
+        # The latest action_result per action id, for scripts that wait for one.
+        self.results: dict[str, dict] = {}
 
     def _log(self, direction: str, msg: dict) -> None:
         if self.log:
@@ -385,6 +472,8 @@ class Link:
         if not isinstance(msg, dict):
             return None
         self._log("in", msg)
+        if msg.get("type") == "action_result" and isinstance(msg.get("aid"), str):
+            self.results[msg["aid"]] = msg
         return msg
 
     def save_frame(self, msg: dict, directory: str = "logs") -> str | None:
@@ -456,8 +545,9 @@ async def _pump(link: Link, on_message: Any) -> None:
         await on_message(msg)
 
 
-async def repl_session(link: Link, quiet_states: bool = False) -> None:
-    """Interactive session: print what the app says, send what the user types."""
+async def repl_session(link: Link, quiet_states: bool = False, demo: bool = False) -> None:
+    """Interactive session: print what the app says, send what the user types.
+    [demo] plays the UI demo once before reading commands."""
 
     async def show(msg: dict) -> None:
         if msg.get("type") == "frame":
@@ -479,6 +569,9 @@ async def repl_session(link: Link, quiet_states: bool = False) -> None:
             if word == "show":
                 print(link.screen.render())
                 continue
+            if word == "demo":
+                await run_demo(link)
+                continue
             try:
                 msg = parse_command(line, link.ids, link.screen.seq)
             except CommandError as e:
@@ -488,6 +581,9 @@ async def repl_session(link: Link, quiet_states: bool = False) -> None:
                 await link.send(msg)
 
     reader = asyncio.create_task(_pump(link, show))
+    if demo:
+        player = asyncio.create_task(run_demo(link))
+        player.add_done_callback(lambda t: t.cancelled() or t.exception())
     writer = asyncio.create_task(typing())
     done, pending = await asyncio.wait({reader, writer}, return_when=asyncio.FIRST_COMPLETED)
     for task in pending:
@@ -495,6 +591,66 @@ async def repl_session(link: Link, quiet_states: bool = False) -> None:
     for task in done:
         if task.exception() and not isinstance(task.exception(), asyncio.CancelledError):
             print(f"connection ended: {task.exception()}")
+
+
+def demo_target(screen: Screen) -> dict | None:
+    """The element the demo points at: the first switch on the screen, else the first thing that can be tapped."""
+    nodes = list(screen.nodes.values())
+    for n in nodes:
+        if n.get("r") == "sw":
+            return n
+    for n in nodes:
+        if "c" in n.get("f", "") and "e" not in n.get("f", ""):
+            return n
+    return None
+
+
+async def run_demo(link: Link, say: Any = print, pause: float = 3.0) -> bool:
+    """The script of docs/08 §12, to see the UI work without a planner: a status line, a
+    streamed reply, a circle around the first switch, three seconds, the circle cleared, a tap
+    on that switch, a note and a notice. Something else must keep reading the socket.
+    Returns False when the screen has nothing to point at."""
+    for _ in range(100):
+        if link.screen.seq is not None:
+            break
+        await asyncio.sleep(0.1)
+    await link.send({"v": V, "type": "status", "text": "Demo · step 1 of 4 · finding a switch"})
+    words = "This is Freefall's demo. ", "I'll circle a switch, ", "wait three seconds, ", "then tap it for you."
+    for i, part in enumerate(words):
+        await link.send({"v": V, "type": "say", "text": part, "stream": i > 0})
+        await asyncio.sleep(0.35)
+    target = demo_target(link.screen)
+    if target is None:
+        await link.send({"v": V, "type": "say", "text": "There is nothing to tap on this screen. Open Settings > Display and run the demo again."})
+        say("demo: no switch and nothing clickable on this screen")
+        return False
+    did = link.ids.did()
+    await link.send({"v": V, "type": "status", "text": "Demo · step 2 of 4 · showing it"})
+    await link.send({"v": V, "type": "draw", "items": [{"did": did, "kind": "circle", "target": target["id"], "label": "This one"}]})
+    say(f"demo: circled {target['id']} ({node_line(target)})")
+    await asyncio.sleep(pause)
+    await link.send({"v": V, "type": "clear", "dids": [did]})
+    await link.send({"v": V, "type": "status", "text": "Demo · step 3 of 4 · tapping it"})
+    aid = link.ids.aid()
+    act: dict = {"v": V, "type": "act", "aid": aid, "actions": [{"tap": target["id"]}]}
+    if link.screen.seq is not None:
+        act["seq"] = link.screen.seq
+    await link.send(act)
+    for _ in range(100):
+        if aid in link.results:
+            break
+        await asyncio.sleep(0.1)
+    result = link.results.get(aid)
+    say("demo: tap " + ("answered " + str(result.get("err") or "ok") if result else "got no answer"))
+    await link.send({"v": V, "type": "status", "text": "Demo · step 4 of 4 · done"})
+    await link.send({"v": V, "type": "say", "text": "Done. I tapped it." if result and result.get("ok") else "The tap did not go through."})
+    await link.send({"v": V, "type": "draw", "items": [{
+        "did": link.ids.did(), "kind": "note", "at": {"x": 60, "y": 760},
+        "text": "A note stays until you close it with its X, or the controller clears it.",
+    }]})
+    await link.send({"v": V, "type": "notice", "text": "20% of this week's usage", "ms": 20000})
+    say("demo: finished")
+    return True
 
 
 async def bench_session(link: Link, variant: str, n: int, debounce_ms: int | None = None) -> list[dict]:
@@ -562,7 +718,7 @@ async def run_server(args: argparse.Namespace) -> None:
                     print(bench_table(rows), flush=True)
                     stop.set()
                 else:
-                    await repl_session(link, quiet_states=args.quiet)
+                    await repl_session(link, quiet_states=args.quiet, demo=getattr(args, "demo", False))
                     stop.set()
             finally:
                 link.close()
@@ -584,7 +740,7 @@ async def run_client(args: argparse.Namespace) -> None:
             print("no hello from the app")
             return
         print(describe(hello, link.screen), flush=True)
-        await repl_session(link, quiet_states=args.quiet)
+        await repl_session(link, quiet_states=args.quiet, demo=args.demo)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -602,10 +758,13 @@ def main(argv: list[str] | None = None) -> None:
             s.add_argument("--debounce", type=int, default=None, help="debounce in ms for this run (default: the app's setting)")
         if name == "task":
             s.add_argument("--run", default=None, help="name of the log file, logs/<run>.jsonl")
+        if name != "bench":
+            s.add_argument("--demo", action="store_true", help="play the UI demo of docs/08 §12 when the app connects")
     c = sub.add_parser("connect")
     c.add_argument("--url", default="ws://127.0.0.1:8765")
     c.add_argument("--token", default=None)
     c.add_argument("--quiet", action="store_true")
+    c.add_argument("--demo", action="store_true", help="play the UI demo of docs/08 §12 after connecting")
     args = p.parse_args(argv)
     try:
         asyncio.run(run_client(args) if args.mode == "connect" else run_server(args))
