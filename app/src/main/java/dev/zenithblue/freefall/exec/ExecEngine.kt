@@ -63,6 +63,13 @@ interface ExecEngine {
      */
     fun run(prompt: String, maxTokens: Int, stable: List<String> = emptyList()): ExecResult
 
+    /**
+     * How many tokens [text] is for this model, as it would count inside a prompt (the chat
+     * template's markers count as one token each, nothing is added at the ends). The prompt's
+     * budget is kept with it ([PromptV1]). Same thread as [run].
+     */
+    fun tokens(text: String): Int
+
     /** Makes a [run] in flight come back with [ExecResult.ABORTED]. Any thread. */
     fun cancel()
 }
@@ -98,6 +105,14 @@ class LlamaEngine private constructor(
         // The native side counts bytes; only a beginning of the prompt can be a mark.
         val marks = stable.filter { it.isNotEmpty() && prompt.startsWith(it) }.map { it.toByteArray(Charsets.UTF_8).size }.toIntArray()
         return ExecResult.parse(LlamaNative.run(prompt.toByteArray(Charsets.UTF_8), maxTokens, marks))
+    }
+
+    override fun tokens(text: String): Int {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val n = LlamaNative.tokens(bytes)
+        // No model, or a text the tokenizer refused: a token is at least one byte, so the byte
+        // count is never too low and the budget stays on the safe side.
+        return if (n >= 0) n else bytes.size
     }
 
     override fun cancel() = LlamaNative.cancel()

@@ -1,54 +1,48 @@
-{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":53,"trunc":true}
-e1 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,1
-e2 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,2
-e3 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,3
-e4 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,4
-e5 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,5
-e6 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,6
-e7 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,7
-e8 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,8
-e9 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,8
-e10 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,9
-e11 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,10
-e12 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,11
-e13 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,12
-e14 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,13
-e15 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,14
-e16 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,15
-e17 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,16
-e18 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,17
-e19 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,18
-e20 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,18
-e21 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,19
-e22 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,20
-e23 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,21
-e24 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,22
-e25 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,23
-e26 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,24
-e27 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,25
-e28 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,26
-e29 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,26
-e30 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,27
-e31 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,28
-e32 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,29
-e33 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,30
-e34 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,31
-e35 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,32
-e36 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,33
-e37 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,34
-e38 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,35
-e39 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,36
-e40 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,36
-e41 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,37
-e42 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,38
-e43 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,39
-e44 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,40
-e45 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,41
-e46 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,42
-e47 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,43
-e48 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,44
-e49 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,44
-e50 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,45
-e51 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,46
-e52 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,47
-e53 btn "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" c @50,48
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":47,"trunc":true}
+e1 btn "Button beta 1" c @50,1
+e2 btn "Button gamma 2" c @50,2
+e3 btn "Button delta 3" c @50,3
+e4 btn "Button omega 4" c @50,4
+e5 btn "Button sigma 5" c @50,5
+e6 btn "Button theta 6" c @50,6
+e7 btn "Button kappa 7" c @50,7
+e8 btn "Button alpha 8" c @50,8
+e9 btn "Button beta 9" c @50,8
+e10 btn "Button gamma 10" c @50,9
+e11 btn "Button delta 11" c @50,10
+e12 btn "Button omega 12" c @50,11
+e13 btn "Button sigma 13" c @50,12
+e14 btn "Button theta 14" c @50,13
+e15 btn "Button kappa 15" c @50,14
+e16 btn "Button alpha 16" c @50,15
+e17 btn "Button beta 17" c @50,16
+e18 btn "Button gamma 18" c @50,17
+e19 btn "Button delta 19" c @50,18
+e20 btn "Button omega 20" c @50,18
+e21 btn "Button sigma 21" c @50,19
+e22 btn "Button theta 22" c @50,20
+e23 btn "Button kappa 23" c @50,21
+e24 btn "Button alpha 24" c @50,22
+e25 btn "Button beta 25" c @50,23
+e26 btn "Button gamma 26" c @50,24
+e27 btn "Button delta 27" c @50,25
+e28 btn "Button omega 28" c @50,26
+e29 btn "Button sigma 29" c @50,26
+e30 btn "Button theta 30" c @50,27
+e31 btn "Button kappa 31" c @50,28
+e32 btn "Button alpha 32" c @50,29
+e33 btn "Button beta 33" c @50,30
+e34 btn "Button gamma 34" c @50,31
+e35 btn "Button delta 35" c @50,32
+e36 btn "Button omega 36" c @50,33
+e37 btn "Button sigma 37" c @50,34
+e38 btn "Button theta 38" c @50,35
+e39 btn "Button kappa 39" c @50,36
+e40 btn "Button alpha 40" c @50,36
+e41 btn "Button beta 41" c @50,37
+e42 btn "Button gamma 42" c @50,38
+e43 btn "Button delta 43" c @50,39
+e44 btn "Button omega 44" c @50,40
+e45 btn "Button sigma 45" c @50,41
+e46 btn "Button theta 46" c @50,42
+e47 btn "a b c d e f g h" c @50,43

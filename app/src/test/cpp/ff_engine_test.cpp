@@ -128,9 +128,18 @@ int main(int argc, char ** argv) {
     CHECK(r9b.code == ff::OK && r9c.code == ff::OK && r9b.prompt_tokens == r9c.prompt_tokens && r9b.prompt_tokens > 0,
           "after a change of threads: %d and %d, %d and %d prompt tokens", r9b.code, r9c.code, r9b.prompt_tokens, r9c.prompt_tokens);
 
+    // 9. Counting tokens (the prompt's budget is kept with it): what run() reports for a prompt
+    //    without the start token this stand-in model puts in front (the executor's model has
+    //    none), nothing for nothing, and more for more.
+    const int n_c = e.count_tokens(c);
+    CHECK(n_c == r9c.prompt_tokens || n_c + 1 == r9c.prompt_tokens, "count_tokens says %d, run() said %d prompt tokens", n_c, r9c.prompt_tokens);
+    CHECK(e.count_tokens("") == 0, "the empty text has %d tokens", e.count_tokens(""));
+    CHECK(e.count_tokens(c + c) > n_c, "twice the text does not have more tokens");
+
     e.unload();
     CHECK(!e.loaded(), "still loaded after unload");
     e.set_threads(2);  // no model: nothing happens
+    CHECK(e.count_tokens(a) == -1, "count_tokens without a model gave %d", e.count_tokens(a));
     CHECK(e.run(a, 4).code == ff::NOT_LOADED, "run after unload");
     CHECK(e.load(model, 4096, 2, 16).empty(), "load after unload");
     ff::Result r10 = e.run(a, 12);

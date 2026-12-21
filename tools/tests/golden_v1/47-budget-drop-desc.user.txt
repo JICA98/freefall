@@ -1,4 +1,4 @@
-{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":60,"trunc":true}
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":40,"trunc":true}
 e1 img "Item 1" #item_1 c @50,2
 e2 img "Item 2" #item_2 c @50,4
 e3 img "Item 3" #item_3 c @50,5
@@ -39,23 +39,3 @@ e37 img "Item 37" #item_37 c @50,56
 e38 img "Item 38" #item_38 c @50,58
 e39 img "Item 39" #item_39 c @50,59
 e40 img "Item 40" #item_40 c @50,61
-e41 img "Item 41" #item_41 c @50,62
-e42 img "Item 42" #item_42 c @50,64
-e43 img "Item 43" #item_43 c @50,65
-e44 img "Item 44" #item_44 c @50,67
-e45 img "Item 45" #item_45 c @50,68
-e46 img "Item 46" #item_46 c @50,70
-e47 img "Item 47" #item_47 c @50,71
-e48 img "Item 48" #item_48 c @50,73
-e49 img "Item 49" #item_49 c @50,74
-e50 img "Item 50" #item_50 c @50,76
-e51 img "Item 51" #item_51 c @50,77
-e52 img "Item 52" #item_52 c @50,79
-e53 img "Item 53" #item_53 c @50,80
-e54 img "Item 54" #item_54 c @50,82
-e55 img "Item 55" #item_55 c @50,83
-e56 img "Item 56" #item_56 c @50,85
-e57 img "Item 57" #item_57 c @50,86
-e58 img "Item 58" #item_58 c @50,88
-e59 img "Item 59" #item_59 c @50,89
-e60 img "Item 60" #item_60 c @50,91

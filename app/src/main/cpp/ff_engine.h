@@ -54,6 +54,10 @@ class Engine {
     // Returns "" or what went wrong. Loads with mmap and creates the one context.
     std::string load(const std::string & path, int n_ctx, int n_threads, int n_batch);
 
+    // Tokens of `text` as inside a prompt: the chat template's markers are one token each,
+    // nothing is added at the ends. -1 when no model is loaded or the text cannot be tokenized.
+    int count_tokens(const std::string & text);
+
     // Changes the thread count of the loaded model; the next run() uses it. No model: nothing.
     void set_threads(int n_threads);
     void unload();

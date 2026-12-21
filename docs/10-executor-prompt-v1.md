@@ -9,6 +9,9 @@ differs from it moves the model off what it was trained on, so port it exactly a
 > **Update, docs/11:** the app now loads **v2** of the model, `jica98/ff-exec-q35-08b-v2`
 > (`ff-exec-q35-08b-v2-Q8_0.gguf` at the repository's root, 811,841,152 bytes,
 > sha256 `6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6`). The prompt format below is unchanged.
+>
+> **Update, docs/12:** the budget below is no longer 3,200 characters. The element lines may take **900 tokens** of the
+> model's tokenizer, and a cut of a text never leaves half an emoji. The steps of the budget are the same.
 
 ## Prompt
 ```

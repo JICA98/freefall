@@ -19,11 +19,16 @@ import java.math.BigDecimal
  *
  * Where docs/10 and to_v1.py differ, this follows to_v1.py and says so (also DEVIATIONS).
  *
+ * The budget counts tokens (docs/11 note 2, docs/12): the element lines may take [MAX_TOKENS]
+ * tokens of the model's own tokenizer. Characters were a poor stand-in: a line's fixed part
+ * (id, role, flags, position) is a dozen tokens for some twenty characters, so real screens
+ * came to 2 to 2.8 characters a token, not 4. The steps that make a screen fit are unchanged.
+ *
  * Plain Kotlin, unit tested.
  */
 object PromptV1 {
-    /** The limit for the element lines, in characters (code points), each line counted with its newline. */
-    const val MAX_CHARS = 3200
+    /** The limit for the element lines, in tokens, each line counted with its newline. */
+    const val MAX_TOKENS = 900
 
     private const val TEXT = 60
     private const val TEXT_SHORT = 40
@@ -50,8 +55,20 @@ object PromptV1 {
     /**
      * @param view the screen in the model's first numbering (`ModelView.of`); what to_v1.py reads as `screen`
      * @param last the previous actions of this task as the model wrote them
+     * @param count the number of tokens of a text for the model that will read the prompt. It
+     *   is asked for one element line at a time, with the line's newline at the end, and the
+     *   lines' counts are added up. (For this tokenizer the sum is the count of the joined
+     *   lines; the rule is the sum either way.) Each distinct line is asked for once.
+     * @param limit the most tokens the element lines may take
      */
-    fun render(subgoal: String, goal: String, last: List<JsonElement>, view: ModelView): Turn {
+    fun render(
+        subgoal: String,
+        goal: String,
+        last: List<JsonElement>,
+        view: ModelView,
+        count: (String) -> Int,
+        limit: Int = MAX_TOKENS,
+    ): Turn {
         // to_v1.py sorts again; the sort is stable, so a view that is already in order stays as it is.
         var nodes = view.nodes.sortedWith(compareBy<UiNode>({ it.y1 }, { it.x1 }))
         val main = mainWindow(nodes)
@@ -59,9 +76,13 @@ object PromptV1 {
         var textLimit = TEXT
         var keepDesc = true
 
-        fun size(list: List<UiNode>, tl: Int, kd: Boolean): Int = list.sumOf { length(line(it, it.id, tl, kd, main)) + 1 }
+        // The size is taken with the ids the screen came with, before the lines are renumbered
+        // (as to_v1.py does); a renumbered id is never longer, so the final lines fit too.
+        val counted = HashMap<String, Int>()
+        fun cost(n: UiNode, tl: Int, kd: Boolean): Int = line(n, n.id, tl, kd, main).let { l -> counted.getOrPut(l) { count(l + "\n") } }
+        fun size(list: List<UiNode>, tl: Int, kd: Boolean): Int = list.sumOf { cost(it, tl, kd) }
 
-        if (size(nodes, TEXT, true) > MAX_CHARS) {
+        if (size(nodes, TEXT, true) > limit) {
             trunc = true
             // 1. Elements nobody can act on go first, the ones farthest from anything interactive first.
             val centres = nodes.filter { interactive(it) }.map { intArrayOf(it.x1 + it.x2, it.y1 + it.y2) }
@@ -74,19 +95,23 @@ object PromptV1 {
             val drop = ArrayDeque(nodes.filter { !interactive(it) }.sortedByDescending { far(it) })
             val kept = nodes.toMutableList()
             var total = size(kept, TEXT, true)
-            while (drop.isNotEmpty() && total > MAX_CHARS) {
+            while (drop.isNotEmpty() && total > limit) {
                 val d = drop.removeFirst()
                 val at = kept.indexOfFirst { it === d }
                 kept.removeAt(at)
-                total -= length(line(d, d.id, TEXT, true, main)) + 1
+                total -= cost(d, TEXT, true)
             }
             nodes = kept
             // 2. and 3. to_v1.py does not look at the full-length text again once the screen was
             // over the limit: the text is cut to 40 from here on, also when step 1 was enough.
             textLimit = TEXT_SHORT
-            if (size(nodes, TEXT_SHORT, true) > MAX_CHARS) keepDesc = false
+            if (size(nodes, TEXT_SHORT, true) > limit) keepDesc = false
             // 4. Last resort: from the bottom of the list.
-            while (nodes.isNotEmpty() && size(nodes, textLimit, keepDesc) > MAX_CHARS) nodes = nodes.dropLast(1)
+            var left = size(nodes, textLimit, keepDesc)
+            while (nodes.isNotEmpty() && left > limit) {
+                left -= cost(nodes.last(), textLimit, keepDesc)
+                nodes = nodes.dropLast(1)
+            }
         }
 
         val shown = view.narrowed(nodes.map { it.id })
@@ -150,9 +175,6 @@ object PromptV1 {
      * as Python's `round` does it. `Math.rint` is half to even; `Math.round` is not.
      */
     internal fun percent(sum: Int): Int = Math.rint(sum / 20.0).toInt()
-
-    /** Python's `len`: code points, not UTF-16 units. */
-    private fun length(s: String): Int = s.codePointCount(0, s.length)
 
     /** Python's `s[:n]`: the first n code points. */
     internal fun first(s: String, n: Int): String =

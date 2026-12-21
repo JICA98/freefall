@@ -18,6 +18,9 @@ internal object LlamaNative {
     /** [stable]: byte lengths of beginnings of [prompt] that the next prompts will share. */
     external fun run(prompt: ByteArray, maxTokens: Int, stable: IntArray): ByteArray
 
+    /** Tokens of [text] as inside a prompt (special markers parsed, nothing added); -1 without a model. */
+    external fun tokens(text: ByteArray): Int
+
     external fun cancel()
 
     external fun unload()

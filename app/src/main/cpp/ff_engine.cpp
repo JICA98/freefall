@@ -95,6 +95,17 @@ std::string Engine::load(const std::string & path, int n_ctx, int n_threads, int
     return "";
 }
 
+int Engine::count_tokens(const std::string & text) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (model_ == nullptr) return -1;
+    if (text.empty()) return 0;
+    const llama_vocab * vocab = llama_model_get_vocab(model_);
+    // With no room given, llama_tokenize answers with minus the number of tokens it needs.
+    const int n = llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()), nullptr, 0, false, true);
+    if (n == INT32_MIN) return -1;
+    return n < 0 ? -n : n;
+}
+
 void Engine::set_threads(int n_threads) {
     std::lock_guard<std::mutex> lock(mu_);
     if (ctx_ == nullptr || n_threads < 1) return;

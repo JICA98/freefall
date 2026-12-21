@@ -154,11 +154,41 @@ int main(int argc, char ** argv) {
     const ff::Result r8 = e.run(b.text, MAX_TOKENS, b.stable);
     CHECK(r8.code == ff::OK && r8.text == r3c.text, "after a cancel, other task: %d warm '%s' / cold '%s'", r8.code, r8.text.c_str(), r3c.text.c_str());
 
+    const std::string home = read(dir + "/04-settings-home.user.txt");
+
+    // The prompt's budget is kept in tokens (docs/12). The unit tests count with the table
+    // tools/tests/golden_v1/token_counts.tsv, which the reference converter wrote with the
+    // model's tokenizer.json; here the tokenizer the app really uses has to agree, row by row.
+    {
+        std::istringstream table(read(dir + "/token_counts.tsv"));
+        std::string row;
+        int rows = 0, differ = 0;
+        while (std::getline(table, row, '\n')) {
+            const size_t tab = row.find('\t');
+            if (tab == std::string::npos) continue;
+            const int want = std::atoi(row.substr(0, tab).c_str());
+            const int got = e.count_tokens(row.substr(tab + 1) + "\n");
+            rows++;
+            if (got != want) {
+                if (differ++ < 5) printf("FAIL token count: llama.cpp %d, table %d for: %s\n", got, want, row.substr(tab + 1).c_str());
+            }
+        }
+        CHECK(rows > 500, "token_counts.tsv has only %d rows", rows);
+        CHECK(differ == 0, "%d of %d lines are counted differently by llama.cpp", differ, rows);
+        printf("token counts: llama.cpp agrees with the table on %d of %d lines\n", rows - differ, rows);
+        // A whole prompt is as many tokens as run() says, and a user turn's lines as many as their sum.
+        CHECK(e.count_tokens(a.text) == r1.prompt_tokens, "the example: count_tokens %d, run() %d", e.count_tokens(a.text), r1.prompt_tokens);
+        const std::string lines = home.substr(home.find('\n') + 1) + "\n";
+        int sum = 0;
+        std::istringstream each(lines);
+        while (std::getline(each, row, '\n')) sum += e.count_tokens(row + "\n");
+        CHECK(sum == e.count_tokens(lines) && sum == 216, "Settings home: %d by line, %d together (the table says 216)", sum, e.count_tokens(lines));
+    }
+
     // What v2 of the model learned (docs/11): on the Settings home screen, "Open Display" is
     // not among the rows shown, so the answer is to scroll; v1 tapped the list here. Only
     // "a scroll" is checked: on this prompt "down" and "up" are so close for the model that
     // the number of threads decides (4 threads gave down, 1 to 3 gave up, on one x86_64 machine).
-    const std::string home = read(dir + "/04-settings-home.user.txt");
     CHECK(home.find("\"subgoal\":\"Open Display\"") != std::string::npos && home.find("Display;") == std::string::npos,
           "04-settings-home is not the screen this check is about");
     const Prompt d = prompt(system, home);
