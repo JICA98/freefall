@@ -86,7 +86,7 @@ Action forms (exactly one key per object):
 | open app | `{"open_app":"com.android.settings"}` (package name) or `{"open_app":"Settings"}` (app name) |
 | open url | `{"open_url":"https://example.com"}` |
 | wait | `{"wait":{"ms":500}}` or `{"wait":{"until":"stable"}}` |
-| done | `{"done":"Dark theme is off"}` |
+| done | `{"done":"Dark theme is off"}` (from the on-device executor the text is the subgoal, word for word: read it as "subgoal finished", not as a result, docs/11) |
 | escalate | `{"escalate":"two matching Send buttons"}` |
 
 This is also the **executor's output format** in later milestones, so keep the parser strict and fast. Write the grammar as a JSON Schema in `app/src/main/assets/action.schema.json`.

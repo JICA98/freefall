@@ -210,4 +210,33 @@ class ModelStoreTest {
         store.delete()
         assertFalse(store.present())
     }
+
+    /** After an update of the app the model of the last version is 812 MB that nothing reads. */
+    @Test
+    fun anOlderModelGoesOnceTheNewOneIsInPlace() {
+        val dir = File(root, "models").apply { mkdirs() }
+        val old = File(dir, "ff-exec-q35-08b-v1-Q8_0.gguf").apply { writeBytes(model) }
+        val oldPart = File(dir, "ff-exec-q35-08b-v1-Q8_0.gguf.part").apply { writeBytes(ByteArray(10)) }
+        val other = File(dir, "notes.txt").apply { writeText("keep") }
+        assertEquals(listOf(old, oldPart), store.olderFiles())
+
+        // A download that fails its check changes nothing: the old model stays.
+        assertFalse(store.install(model.inputStream(), "0".repeat(64)).ok)
+        assertTrue(old.isFile)
+
+        assertTrue(store.install(model.inputStream(), sha).ok)
+        assertTrue(store.present())
+        assertFalse(old.exists())
+        assertFalse(oldPart.exists())
+        assertTrue(other.isFile)
+        assertEquals(emptyList<File>(), store.olderFiles())
+    }
+
+    @Test
+    fun deleteAlsoRemovesOlderModels() {
+        val dir = File(root, "models").apply { mkdirs() }
+        val old = File(dir, "ff-exec-q35-08b-v1-Q8_0.gguf").apply { writeBytes(model) }
+        store.delete()
+        assertFalse(old.exists())
+    }
 }

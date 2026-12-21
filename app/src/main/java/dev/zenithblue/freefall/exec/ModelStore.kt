@@ -95,6 +95,20 @@ class ModelStore(private val dir: File) {
     fun delete() {
         modelFile.delete()
         partFile.delete()
+        removeOlder()
+    }
+
+    /**
+     * Model files of earlier versions (and their unfinished downloads) that are still in the
+     * folder: 812 MB each that nothing reads any more. Removed once the current model is in
+     * place, and with [delete].
+     */
+    fun olderFiles(): List<File> = dir.listFiles()?.filter {
+        it.isFile && it != modelFile && it != partFile && (it.name.endsWith(".gguf") || it.name.endsWith(".gguf.part"))
+    }?.sortedBy { it.name } ?: emptyList()
+
+    private fun removeOlder() {
+        for (f in olderFiles()) f.delete()
     }
 
     private class Part(val bytes: Long, val digest: MessageDigest, val error: String?)
@@ -141,15 +155,16 @@ class ModelStore(private val dir: File) {
         }
         modelFile.delete()
         if (!partFile.renameTo(modelFile)) return Outcome(false, "The file could not be moved into place.", sha, part.bytes)
+        removeOlder()
         val checked = if (want != null) "SHA-256 matches" else "SHA-256 $sha (not checked against anything)"
         return Outcome(true, "Model installed: ${part.bytes / (1024 * 1024)} MB, $checked.", sha, part.bytes)
     }
 
     companion object {
-        /** The executor model of docs/10: `jica98/ff-exec-q35-08b-v1` on Hugging Face, the Q8_0 GGUF. */
-        const val MODEL_NAME = "ff-exec-q35-08b-v1-Q8_0.gguf"
-        const val MODEL_URL = "https://huggingface.co/jica98/ff-exec-q35-08b-v1/resolve/main/gguf/ff-exec-q35-08b-v1-Q8_0.gguf"
-        const val MODEL_SHA256 = "5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf"
+        /** The executor model of docs/11: `jica98/ff-exec-q35-08b-v2` on Hugging Face, the Q8_0 GGUF. It reads the prompt of docs/10. */
+        const val MODEL_NAME = "ff-exec-q35-08b-v2-Q8_0.gguf"
+        const val MODEL_URL = "https://huggingface.co/jica98/ff-exec-q35-08b-v2/resolve/main/ff-exec-q35-08b-v2-Q8_0.gguf"
+        const val MODEL_SHA256 = "6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6"
         const val MODEL_BYTES = 811_841_152L
         const val TMP_DIR = "/data/local/tmp"
         const val RUN_AS_HINT =
