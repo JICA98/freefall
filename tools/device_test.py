@@ -985,7 +985,9 @@ async def check_onboarding(run: Run, ch: Check) -> None:
             break
         await run.step({"tap": button["id"]})
     await hub.settle()
-    home = run.at() == "home"
+    # Between the last card and the home screen the system reports an empty screen for a moment
+    # (seen stable, with no nodes, on a slow CI emulator), so wait for the home screen itself.
+    home = await hub.wait_screen(lambda _: run.at() == "home", 6)
     opened = await wait_pill(run, lambda p: "Running" in p["words"] and "expanded" in p["words"], 0, 4)
     works = Hub.ok(await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5))
     decide(
@@ -1436,7 +1438,7 @@ async def check_executor(run: Run, ch: Check) -> None:
         ready is not None and act is not None and bool(second)
         and int(first[0].get("prompt_tokens") or 0) > 0 and any(r > 0 for r in reused) and len(rows) >= 2
         # The ready line names the cores Android allows the executor's process (DEVIATIONS item 75).
-        and re.search(r"\d+ threads? .*\(allowed [0-9,\-]+", str(ready.get("detail"))) is not None
+        and re.search(r"\d+ threads?\b.*\(allowed [0-9,\-]+", str(ready.get("detail"))) is not None
     )
     if real:
         # The model has to have written an action the app carried out, not something refused.
