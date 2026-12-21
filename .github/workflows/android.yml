@@ -101,6 +101,10 @@ jobs:
 
       - name: Run the acceptance checks and the benchmark on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # With the label device-test-dumps next to one of the labels above, the script also
+          # prints the trees of a number of real screens (inputs for the prompt's golden tests).
+          FF_DUMP_TOUR: ${{ contains(github.event.pull_request.labels.*.name, 'device-test-dumps') && '1' || '' }}
         with:
           api-level: 34
           target: default

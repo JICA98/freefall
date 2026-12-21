@@ -809,6 +809,117 @@ def print_block(name: str, data: bytes) -> None:
     log(f"-----END {name}-----")
 
 
+async def dump_tour(run: Run) -> None:
+    """Walks through a number of real screens and prints the tree behind each one (`dump_raw`).
+
+    Not a check. The dumps become the inputs of the golden tests for the executor's prompt
+    (docs/10): the unit tests rebuild the state from them on the JVM.
+    """
+    hub, adb = run.hub, run.adb
+    taken: list[str] = []
+
+    async def pause(seconds: float = 1.6) -> None:
+        # An action is answered before its screen is reported; give the screen time to arrive.
+        await asyncio.sleep(seconds)
+        await hub.settle(quiet=0.8)
+
+    async def dump(name: str) -> None:
+        await hub.ensure_running()
+        since = hub.mark()
+        await hub.send({"v": V, "type": "dump_raw"})
+        raw = await hub.wait(lambda m: m.get("type") in ("raw", "error"), since, 6)
+        if raw is None or raw.get("type") != "raw":
+            log(f"  {name}: dump_raw was not answered with a dump")
+            return
+        data = json.dumps(raw["dump"], separators=(",", ":"), ensure_ascii=False).encode()
+        label2 = f"{len(taken) + 1:02d}-{name}"
+        (run.out / f"raw-tour-{label2}.json").write_bytes(data)
+        print_block(f"RAW DUMP tour-{label2}", data)
+        taken.append(f"{label2} ({run.where()})")
+
+    async def act(action: dict) -> bool:
+        await hub.ensure_running()
+        ok = Hub.ok(await hub.act(action))
+        await pause()
+        return ok
+
+    async def settings_row(prefix: str, name: str) -> None:
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await asyncio.sleep(0.8)
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        await pause(0.8)
+        for _ in range(4):
+            row = hub.find(text_starts(prefix))
+            if row is not None:
+                if await act({"tap": row["id"]}):
+                    await dump(name)
+                return
+            await act({"scroll": {"dir": "down"}})
+        log(f"  {name}: no row starting with “{prefix}”")
+
+    try:
+        await act({"key": "home"})
+        await dump("launcher")
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        await pause(0.8)
+        await dump("settings-home")
+        await act({"scroll": {"dir": "down"}})
+        await dump("settings-home-scrolled")
+        for prefix, name in (
+            ("Network", "settings-network"), ("Apps", "settings-apps"), ("Notifications", "settings-notifications"),
+            ("Battery", "settings-battery"), ("Storage", "settings-storage"), ("Sound", "settings-sound"),
+            ("Display", "settings-display"), ("Accessibility", "settings-accessibility"), ("System", "settings-system"),
+        ):
+            await settings_row(prefix, name)
+        # Search, empty and with a query: both have the keyboard up.
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        bar = hub.find(lambda n: "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search"))
+        if bar is not None and await act({"tap": bar["id"]}):
+            await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 20)
+            await pause()
+            await dump("search-empty")
+            field = hub.find(lambda n: "e" in n.get("f", ""))
+            if field is not None and await act({"type": {"id": field["id"], "text": "blue"}}):
+                await pause(2.0)
+                await dump("search-results")
+        await act({"key": "back"})
+        await act({"key": "back"})
+        # The system's own panels.
+        await act({"key": "home"})
+        await adb.ashell("cmd statusbar expand-notifications")
+        await pause(2.0)
+        await dump("notification-shade")
+        await adb.ashell("cmd statusbar expand-settings")
+        await pause(2.0)
+        await dump("quick-settings")
+        await adb.ashell("cmd statusbar collapse")
+        await pause()
+        # Other apps of the image, by name; whatever opens is dumped under the name asked for.
+        for app in ("Clock", "Contacts", "Messaging", "Calendar", "Files", "Phone", "Gallery", "WebView Browser Tester"):
+            await act({"key": "home"})
+            before = hub.pkg()
+            if await act({"open_app": app}):
+                await hub.wait_screen(lambda h: h.pkg() != before and len(h.nodes()) > 0, 8)
+                await pause()
+                await dump("app-" + re.sub(r"[^a-z0-9]+", "-", app.lower()).strip("-"))
+            else:
+                log(f"  open_app “{app}” was refused")
+        await act({"open_app": PKG})
+        await pause()
+        await dump("freefall")
+    finally:
+        await adb.ashell("cmd statusbar collapse")
+        await hub.ensure_running()
+        await hub.act({"key": "home"})
+        await hub.settle()
+        log(f"  dump tour: {len(taken)} screens: " + "; ".join(taken))
+
+
 async def check_sizes(run: Run, home: Check, keyboard: Check) -> None:
     """docs/09 §1 and §5: Settings home ≤ 500 tokens; Settings search with the keyboard open
     ≤ 900 tokens and no keyboard keys in the state."""
@@ -1592,6 +1703,8 @@ async def main_async(args: argparse.Namespace) -> int:
                 await run.group("Screen frame", [frame], lambda: check_frame(run, frame), 90)
                 bench_time = 4 * (args.trials * 14 + 70) + 120
                 await run.group("Benchmark", [b1, rest, web], lambda: check_bench(run, b1, rest, web), bench_time)
+                if args.dump_tour or os.environ.get("FF_DUMP_TOUR"):
+                    await run.group("Dump tour", [], lambda: dump_tour(run), 420)
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
@@ -1630,6 +1743,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-ui-enable", action="store_true", help="enable the service with adb only, skip the tap-through")
     p.add_argument("--keep", action="store_true", help="leave the accessibility service on when done")
     p.add_argument("--no-fail", action="store_true", help="exit 0 even when a must check did not pass")
+    p.add_argument("--dump-tour", action="store_true", help="also walk through a number of screens and print the tree behind each (inputs for the prompt's golden tests)")
     args = p.parse_args(argv)
     sys.exit(asyncio.run(main_async(args)))
 
