@@ -34,6 +34,7 @@ import dev.zenithblue.freefall.Harness
 import dev.zenithblue.freefall.R
 import dev.zenithblue.freefall.act.Action
 import dev.zenithblue.freefall.arbiter.AgentState
+import dev.zenithblue.freefall.arbiter.TouchArbiter
 import dev.zenithblue.freefall.safety.ConfirmCoordinator
 import dev.zenithblue.freefall.state.RawNode
 import dev.zenithblue.freefall.state.ScreenState
@@ -180,7 +181,7 @@ class OverlayController(
             val w = View(service).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 setOnTouchListener { _, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutsideTouch()
+                    if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutsideTouch(e.eventTime)
                     false
                 }
             }
@@ -770,12 +771,17 @@ class OverlayController(
      * ACTION_OUTSIDE arrives for every touch that starts outside the 1×1 watcher, also for
      * touches on our own windows. Those report themselves through [lastOwnTouchNs], but the two
      * events can arrive in either order, so decide a moment later.
+     *
+     * Two times are in play. Whether one of our own windows claimed the touch is a matter of
+     * when the two events arrived here. Whether it was one of the agent's own taps is a matter
+     * of when the touch was made ([eventTimeMs]): a busy main thread hears about it late.
      */
-    private fun onOutsideTouch() {
-        val t = SystemClock.elapsedRealtimeNanos()
+    private fun onOutsideTouch(eventTimeMs: Long) {
+        val arrived = SystemClock.elapsedRealtimeNanos()
+        val t = TouchArbiter.touchTimeNs(arrived, SystemClock.uptimeMillis(), eventTimeMs)
         main.postDelayed({
             val own = lastOwnTouchNs
-            if (own != 0L && abs(own - t) <= OWN_TOUCH_WINDOW_NS) return@postDelayed
+            if (own != 0L && abs(own - arrived) <= OWN_TOUCH_WINDOW_NS) return@postDelayed
             // The agent's own taps reach the watcher too. They are not the user: the bar stays as it is.
             if (h.arbiter.isOwnTouch(t)) return@postDelayed
             if (typing) {

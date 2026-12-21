@@ -226,4 +226,47 @@ class TouchArbiterTest {
         assertEquals(AgentState.RUNNING, a.state)
         assertEquals(listOf("paused", "resumed"), events)
     }
+
+    /**
+     * Seen on the CI emulator: the main thread was busy for about 320 ms when the agent clicked,
+     * so the click's own outside-touch event arrived after the 300 ms grace and paused the agent.
+     */
+    @Test
+    fun anOwnClickHeardLateByABusyMainThreadIsStillTheAgents() {
+        val a = arbiter()
+        a.actionStarted(now, gesture = true)
+        a.actionEnded(now + ms(5), gesture = true)
+        val arrival = now + ms(325) // after the grace
+        val uptimeNowMs = 90_000L
+        val madeMs = uptimeNowMs - 322 // the event itself is from 3 ms into the action
+        val t = TouchArbiter.touchTimeNs(arrival, uptimeNowMs, madeMs)
+        assertEquals(now + ms(3), t)
+        assertTrue(a.isOwnTouch(t))
+        a.onUserTouch(t)
+        assertEquals(AgentState.RUNNING, a.state)
+        // By its arrival alone it would have been the user's.
+        assertFalse(a.isOwnTouch(arrival))
+    }
+
+    @Test
+    fun aRealTouchAfterTheGraceStillPausesHoweverLateItIsHeard() {
+        val a = arbiter()
+        a.actionStarted(now, gesture = true)
+        a.actionEnded(now + ms(5), gesture = true)
+        val arrival = now + ms(900)
+        val t = TouchArbiter.touchTimeNs(arrival, 90_000L, 90_000L - 400) // made 500 ms after the action
+        assertEquals(now + ms(500), t)
+        a.onUserTouch(t)
+        assertEquals(AgentState.PAUSED_BY_USER, a.state)
+    }
+
+    @Test
+    fun anEventTimeThatCannotBeRightIsNotUsed() {
+        val arrival = now
+        assertEquals(arrival, TouchArbiter.touchTimeNs(arrival, 90_000L, 0L)) // no time on the event
+        assertEquals(arrival, TouchArbiter.touchTimeNs(arrival, 90_000L, 90_050L)) // from the future
+        assertEquals(arrival, TouchArbiter.touchTimeNs(arrival, 90_000L, 90_000L - TouchArbiter.MAX_EVENT_WAIT_MS - 1))
+        assertEquals(arrival, TouchArbiter.touchTimeNs(arrival, 90_000L, 90_000L)) // no wait at all
+        assertEquals(arrival - ms(TouchArbiter.MAX_EVENT_WAIT_MS), TouchArbiter.touchTimeNs(arrival, 90_000L, 90_000L - TouchArbiter.MAX_EVENT_WAIT_MS))
+    }
 }
