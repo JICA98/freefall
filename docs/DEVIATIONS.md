@@ -158,6 +158,10 @@ Items 21 to 23 and 38 were written for the M1 pill. Read "pill" there as the com
     - *What stays in characters.* The state's own cap (item 41) runs in the main process, which has no tokenizer, and also feeds the controller. It is unchanged, so the model's lines pass both caps.
     - *Tests without a tokenizer.* The unit tests count with `tools/tests/golden_v1/token_counts.tsv`; `tools/native_test.sh --model` checks that table against llama.cpp. A new golden case needs the model's `tokenizer.json` once, to extend the table.
     - *Not measured:* what the cap does to step times on the phone. The cap is docs/11's number.
+85. **A window that has no content yet is looked at again.** States are built when accessibility events arrive (02 §3). A window can be in the system's list before its content can be read, for example an app that starts cold; its events have then come and gone, the walk found nothing in it, and nothing more happens on a screen that is in fact complete. Seen once on the CI emulator (run 50838073796): after a tap on the Settings search bar the state held only the keyboard for 23 s, until the next test opened the screen again. Now `NodeWalker.walk` reports a walk as incomplete when an application window gave no root, or when no application window had more than its root, and the service walks again after 250, 500, 1000, 2000 and 4000 ms (`Relook`, unit tested) until a walk finds content. An event that arrives first takes the place of the timer, as before.
+    - *Cost.* A screen that really is one bare view (a game, a video) gets those five extra walks, once, and no extra state: an unchanged screen is not sent again (`StateHub.publish`).
+    - *Not changed.* The state built at the empty moment still says `stable`, as it did; the dispatcher, the safety gate and `StableIdGen` are untouched.
+    - *Not known:* how often this happens on the phone. It was seen once in the emulator runs.
 
 ## What ran on a device, and what did not
 

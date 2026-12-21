@@ -34,6 +34,7 @@ class FreefallA11yService : AccessibilityService() {
     private var buildHandler: Handler? = null
     private val buildRunnable = Runnable { build() }
     private val builder = ScreenStateBuilder()
+    private val relook = Relook()
     private val metrics = DisplayMetrics()
     private var displayManager: DisplayManager? = null
 
@@ -149,12 +150,18 @@ class FreefallA11yService : AccessibilityService() {
         val h = harness ?: return
         val now = SystemClock.elapsedRealtimeNanos()
         val decision = h.eventBuffer.onBuild(now)
+        var lookAgain: Long? = null
         try {
             @Suppress("DEPRECATION")
             displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
             val w = metrics.widthPixels.coerceAtLeast(1)
             val hgt = metrics.heightPixels.coerceAtLeast(1)
             val walk = NodeWalker.walk(this, w, hgt)
+            // An app window without content yet, and maybe no event to say when it has some.
+            lookAgain = relook.after(walk.incomplete)
+            if (lookAgain != null && relook.attempt == 1 && walk.pkg != packageName) {
+                h.timeline.add("state", "an app window has no content yet (${walk.pkg.ifEmpty { "?" }}); looking again")
+            }
             val snap = Snapshot(
                 windows = walk.windows,
                 pkg = walk.pkg,
@@ -189,7 +196,9 @@ class FreefallA11yService : AccessibilityService() {
         } catch (e: Exception) {
             h.timeline.add("state", "build failed: ${e.javaClass.simpleName}")
         }
-        val rearm = decision.rearmMs
+        // The buffer's own re-arm is sooner than any second look; an event that arrives first
+        // replaces either (onAccessibilityEvent removes and posts again).
+        val rearm = decision.rearmMs ?: lookAgain
         if (rearm != null) {
             val handler = buildHandler ?: return
             handler.removeCallbacks(buildRunnable)
