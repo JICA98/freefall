@@ -11,7 +11,8 @@ internal object LlamaNative {
 
     external fun load(path: ByteArray, nCtx: Int, nThreads: Int, nBatch: Int): ByteArray
 
-    external fun run(prompt: ByteArray, maxTokens: Int): ByteArray
+    /** [stable]: byte lengths of beginnings of [prompt] that the next prompts will share. */
+    external fun run(prompt: ByteArray, maxTokens: Int, stable: IntArray): ByteArray
 
     external fun cancel()
 

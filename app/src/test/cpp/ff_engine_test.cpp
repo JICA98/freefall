@@ -1,4 +1,6 @@
-// Host test of the engine with any small GGUF model (tools/native_test.sh fetches a 1 MB one).
+// Host test of the engine with a small GGUF model of the plain kind, one that can drop the end
+// of a sequence (tools/native_test.sh fetches a 1 MB one). The executor's own model cannot, and
+// reuses its cache through checkpoints: that is ff_model_test.cpp.
 // It checks the logic around the model, not the model: that a reused prefix gives exactly the
 // answer a cold start gives, how many tokens are reported as cached, limits, and cancel.
 #include <chrono>

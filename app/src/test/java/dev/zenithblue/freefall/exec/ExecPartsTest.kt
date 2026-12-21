@@ -64,19 +64,20 @@ class ExecPartsTest {
 
     @Test
     fun theEnginesAnswerIsAHeaderLineAndTheText() {
-        val r = ExecResult.parse("0 730 726 9 1500 80000 412000\n{\"a\":[{\"tap\":\"e3\"}]}".toByteArray())
+        val r = ExecResult.parse("0 730 726 9 1500 80000 412000 2\n{\"a\":[{\"tap\":\"e3\"}]}".toByteArray())
         assertTrue(r.ok)
         assertEquals(730, r.promptTokens)
         assertEquals(726, r.cachedTokens)
         assertEquals(9, r.generatedTokens)
         assertEquals(80000L, r.prefillUs)
         assertEquals(412000L, r.generateUs)
+        assertEquals(2, r.checkpoints)
         assertEquals("{\"a\":[{\"tap\":\"e3\"}]}", r.text)
     }
 
     @Test
     fun textKeepsItsNewlinesAndNonAsciiCharacters() {
-        val r = ExecResult.parse("0 1 0 2 1 1 1\nGrüße 🙂\nzweite Zeile".toByteArray(Charsets.UTF_8))
+        val r = ExecResult.parse("0 1 0 2 1 1 1 0\nGrüße 🙂\nzweite Zeile".toByteArray(Charsets.UTF_8))
         assertEquals("Grüße 🙂\nzweite Zeile", r.text)
     }
 
@@ -85,8 +86,10 @@ class ExecPartsTest {
         assertEquals(ExecResult.FAILED, ExecResult.parse(ByteArray(0)).code)
         assertEquals(ExecResult.FAILED, ExecResult.parse("no header".toByteArray()).code)
         assertEquals(ExecResult.FAILED, ExecResult.parse("0 1 2\ntext".toByteArray()).code)
-        assertEquals(ExecResult.FAILED, ExecResult.parse("0 a b c d e f\ntext".toByteArray()).code)
-        val aborted = ExecResult.parse("3 700 650 0 900 120000 0\ncancelled".toByteArray())
+        assertEquals(ExecResult.FAILED, ExecResult.parse("0 a b c d e f g\ntext".toByteArray()).code)
+        // The header of the engine before checkpoints, one field short.
+        assertEquals(ExecResult.FAILED, ExecResult.parse("0 730 726 9 1500 80000 412000\ntext".toByteArray()).code)
+        val aborted = ExecResult.parse("3 700 650 0 900 120000 0 1\ncancelled".toByteArray())
         assertEquals(ExecResult.ABORTED, aborted.code)
         assertFalse(aborted.ok)
     }
@@ -135,20 +138,27 @@ class ExecPartsTest {
 
     @Test
     fun onDeviceRunsOrSaysWhatIsMissingAutoStaysQuietCloudNeverRuns() {
-        assertTrue(ExecutorHost.plan("device", modelPresent = true, systemPresent = true).run)
-        assertTrue(ExecutorHost.plan("auto", modelPresent = true, systemPresent = true).run)
-        assertFalse(ExecutorHost.plan("cloud", modelPresent = true, systemPresent = true).run)
+        assertTrue(ExecutorHost.plan("device", modelPresent = true).run)
+        assertTrue(ExecutorHost.plan("auto", modelPresent = true).run)
+        assertFalse(ExecutorHost.plan("cloud", modelPresent = true).run)
 
-        val noModel = ExecutorHost.plan("device", modelPresent = false, systemPresent = true)
+        val noModel = ExecutorHost.plan("device", modelPresent = false)
         assertFalse(noModel.run)
         assertTrue(noModel.problem.contains("No model"))
-        val noSystem = ExecutorHost.plan("device", modelPresent = true, systemPresent = false)
-        assertFalse(noSystem.run)
-        assertTrue(noSystem.problem.contains("executor_system.txt"))
 
-        val auto = ExecutorHost.plan("auto", modelPresent = false, systemPresent = false)
+        val auto = ExecutorHost.plan("auto", modelPresent = false)
         assertFalse(auto.run)
         assertEquals("", auto.problem)
+    }
+
+    @Test
+    fun theModelIsTheOneOfDocs10() {
+        // docs/10: gguf/ff-exec-q35-08b-v1-Q8_0.gguf in jica98/ff-exec-q35-08b-v1, 811,841,152 bytes.
+        assertEquals("ff-exec-q35-08b-v1-Q8_0.gguf", ModelStore.MODEL_NAME)
+        assertEquals("https://huggingface.co/jica98/ff-exec-q35-08b-v1/resolve/main/gguf/ff-exec-q35-08b-v1-Q8_0.gguf", ModelStore.MODEL_URL)
+        assertEquals("5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf", ModelStore.MODEL_SHA256)
+        assertEquals(811_841_152L, ModelStore.MODEL_BYTES)
+        assertEquals(ModelStore.MODEL_SHA256, ModelStore.normalizeSha(ModelStore.MODEL_SHA256))
     }
 
     // ---- protocol and bench.csv --------------------------------------------------------

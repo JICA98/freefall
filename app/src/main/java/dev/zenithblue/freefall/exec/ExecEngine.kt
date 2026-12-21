@@ -11,6 +11,8 @@ data class ExecResult(
     val tokenizeUs: Long = 0,
     val prefillUs: Long = 0,
     val generateUs: Long = 0,
+    /** Places in the prompt the engine can go back to afterwards; 0 for models that need none. */
+    val checkpoints: Int = 0,
 ) {
     val ok: Boolean get() = code == OK
 
@@ -23,14 +25,14 @@ data class ExecResult(
 
         /**
          * What the native side hands back: one line "code prompt cached generated tokenize_us
-         * prefill_us generate_us", a newline, then the text. Anything else is a failure.
+         * prefill_us generate_us checkpoints", a newline, then the text. Anything else is a failure.
          */
         fun parse(bytes: ByteArray): ExecResult {
             val nl = bytes.indexOf('\n'.code.toByte())
             if (nl < 0) return ExecResult(FAILED, "the engine's answer has no header")
             val head = String(bytes, 0, nl, Charsets.US_ASCII).trim().split(' ')
             val text = String(bytes, nl + 1, bytes.size - nl - 1, Charsets.UTF_8)
-            if (head.size != 7) return ExecResult(FAILED, "the engine's answer has a broken header")
+            if (head.size != 8) return ExecResult(FAILED, "the engine's answer has a broken header")
             return try {
                 ExecResult(
                     code = head[0].toInt(),
@@ -41,6 +43,7 @@ data class ExecResult(
                     tokenizeUs = head[4].toLong(),
                     prefillUs = head[5].toLong(),
                     generateUs = head[6].toLong(),
+                    checkpoints = head[7].toInt(),
                 )
             } catch (e: NumberFormatException) {
                 ExecResult(FAILED, "the engine's answer has a broken header")
@@ -51,8 +54,14 @@ data class ExecResult(
 
 /** The model as the executor loop sees it. The real one is [LlamaEngine]; tests use a fake. */
 interface ExecEngine {
-    /** Blocks until the answer is there. Greedy, at most [maxTokens] tokens. */
-    fun run(prompt: String, maxTokens: Int): ExecResult
+    /**
+     * Blocks until the answer is there. Greedy, at most [maxTokens] tokens.
+     *
+     * @param stable beginnings of [prompt] that the next prompts will share, shortest first.
+     *   The executor's model keeps a running state and cannot go back to an arbitrary place
+     *   in a prompt; the engine saves that state where these end and goes back to there.
+     */
+    fun run(prompt: String, maxTokens: Int, stable: List<String> = emptyList()): ExecResult
 
     /** Makes a [run] in flight come back with [ExecResult.ABORTED]. Any thread. */
     fun cancel()
@@ -61,8 +70,11 @@ interface ExecEngine {
 /** llama.cpp through JNI. Every call but [cancel] must come from the one thread that loaded it. */
 class LlamaEngine private constructor(val description: String, val threads: Int, val pinned: Boolean, val loadMs: Long) : ExecEngine {
 
-    override fun run(prompt: String, maxTokens: Int): ExecResult =
-        ExecResult.parse(LlamaNative.run(prompt.toByteArray(Charsets.UTF_8), maxTokens))
+    override fun run(prompt: String, maxTokens: Int, stable: List<String>): ExecResult {
+        // The native side counts bytes; only a beginning of the prompt can be a mark.
+        val marks = stable.filter { it.isNotEmpty() && prompt.startsWith(it) }.map { it.toByteArray(Charsets.UTF_8).size }.toIntArray()
+        return ExecResult.parse(LlamaNative.run(prompt.toByteArray(Charsets.UTF_8), maxTokens, marks))
+    }
 
     override fun cancel() = LlamaNative.cancel()
 

@@ -189,15 +189,12 @@ class ModelStoreTest {
     }
 
     @Test
-    fun importTakesTheModelAndTheSystemTextFromAFolder() {
+    fun importTakesTheModelFromAFolder() {
         val tmp = File(root, "tmp").apply { mkdirs() }
         File(tmp, ModelStore.MODEL_NAME).writeBytes(model)
-        File(tmp, ModelStore.SYSTEM_NAME).writeText("You are the executor.\n")
         val out = store.importFrom(tmp, sha)
         assertTrue(out.message, out.ok)
-        assertTrue(out.message.contains("system text"))
         assertTrue(store.present())
-        assertEquals("You are the executor.", store.systemText(null))
     }
 
     @Test
@@ -205,16 +202,6 @@ class ModelStoreTest {
         val out = store.importFrom(File(root, "nothing-here"), "")
         assertFalse(out.ok)
         assertTrue(out.message.contains("run-as"))
-    }
-
-    @Test
-    fun theShippedSystemTextWinsOverAnImportedOne() {
-        assertNull(store.systemText(null))
-        assertNull(store.systemText("  \n"))
-        File(root, "models").mkdirs()
-        store.systemFile.writeText("imported")
-        assertEquals("imported", store.systemText(null))
-        assertEquals("shipped", store.systemText("shipped\n"))
     }
 
     @Test

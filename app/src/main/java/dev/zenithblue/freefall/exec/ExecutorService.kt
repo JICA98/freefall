@@ -46,9 +46,8 @@ class ExecutorService : Service() {
             alive = true
             val url = "ws://127.0.0.1:${intent.getIntExtra(EXTRA_PORT, 8765)}/?token=${intent.getStringExtra(EXTRA_TOKEN).orEmpty()}"
             val model = intent.getStringExtra(EXTRA_MODEL).orEmpty()
-            val system = intent.getStringExtra(EXTRA_SYSTEM).orEmpty()
             connect(url)
-            thread(name = "ff-exec-model") { work(model, system) }
+            thread(name = "ff-exec-model") { work(model) }
         }
         return binder
     }
@@ -72,7 +71,7 @@ class ExecutorService : Service() {
         // "Unload on Close": the model's thread frees the model when its loop ends.
     }
 
-    private fun work(model: String, system: String) {
+    private fun work(model: String) {
         status("loading", "Loading the model…", "")
         val e = try {
             LlamaEngine.load(model) { SystemClock.elapsedRealtime() }
@@ -84,7 +83,7 @@ class ExecutorService : Service() {
             return
         }
         engine = e
-        val l = ExecutorLoop(e, system, { send(it) }, { SystemClock.elapsedRealtimeNanos() })
+        val l = ExecutorLoop(e, { send(it) }, { SystemClock.elapsedRealtimeNanos() })
         val waiting: List<String>
         synchronized(early) {
             loop = l
@@ -163,7 +162,6 @@ class ExecutorService : Service() {
         const val EXTRA_PORT = "port"
         const val EXTRA_TOKEN = "token"
         const val EXTRA_MODEL = "model"
-        const val EXTRA_SYSTEM = "system"
         private const val RETRY_MS = 500L
     }
 }

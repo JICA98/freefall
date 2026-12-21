@@ -66,7 +66,7 @@ class ModelActivity : Activity() {
         Ui.button(page, "Stop") { job?.set(true) }
 
         Ui.section(page, "Import a file")
-        Ui.caption(page, "For testing: adb push the model (and ${ModelStore.SYSTEM_NAME}, if this build has none) to ${ModelStore.TMP_DIR}, then import. The SHA-256 above is checked when one is entered.")
+        Ui.caption(page, "For testing: adb push the model to ${ModelStore.TMP_DIR}, then import. The SHA-256 above is checked when one is entered.")
         Ui.button(page, "Import from ${ModelStore.TMP_DIR}") {
             settings.modelSha256 = sha.text.toString().trim()
             run("Importing…") { store.importFrom(File(ModelStore.TMP_DIR), settings.modelSha256) { say(it, -1) } }
@@ -124,8 +124,7 @@ class ModelActivity : Activity() {
             else "No model is installed.",
         )
         val h = Harness.instance
-        val system = if (h?.executor?.systemText() != null) "" else " The executor's system text (${ModelStore.SYSTEM_NAME}) is missing."
-        executor.show((h?.executor?.line() ?: "Freefall is not running.") + system)
+        executor.show(h?.executor?.line() ?: "Freefall is not running.")
     }
 
     private fun say(done: Long, total: Long) {

@@ -23,7 +23,6 @@ import kotlinx.serialization.json.put
  */
 class ExecutorLoop(
     private val engine: ExecEngine,
-    private val system: String,
     private val send: (String) -> Unit,
     private val nowNs: () -> Long,
 ) {
@@ -148,9 +147,13 @@ class ExecutorLoop(
     }
 
     private fun step(t: Task, s: ScreenState) {
-        val view = ModelView.of(s)
-        val prompt = ModelPrompt.build(system, ModelPrompt.user(t.subgoal, t.goal, t.last.takeLast(LAST_ACTIONS), view))
-        val result = engine.run(prompt, ModelPrompt.MAX_TOKENS)
+        // The screen in format v1 (docs/10); `view` knows which stable id each of its lines stands for.
+        val turn = ModelPrompt.turn(t.subgoal, t.goal, t.last.takeLast(LAST_ACTIONS), s)
+        val view = turn.view
+        val prompt = ModelPrompt.build(turn.user)
+        // What the next prompts will share: the system part, and this subgoal's header.
+        val stable = listOf(ModelPrompt.FIXED_PREFIX, ModelPrompt.FIXED_PREFIX + turn.user.substring(0, turn.stable))
+        val result = engine.run(prompt, ModelPrompt.MAX_TOKENS, stable)
         val decided = nowNs()
         stepsRun++
         synchronized(lock) {

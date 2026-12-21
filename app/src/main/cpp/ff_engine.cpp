@@ -90,6 +90,8 @@ std::string Engine::load(const std::string & path, int n_ctx, int n_threads, int
     llama_sampler_chain_add(sampler_, llama_sampler_init_greedy());  // temperature 0
     batch_ = llama_batch_ext_init(ctx_);
     cache_.clear();
+    checkpoints_.clear();
+    recurrent_ = llama_model_is_recurrent(model_) || llama_model_is_hybrid(model_);
     return "";
 }
 
@@ -105,6 +107,7 @@ void Engine::unload() {
     ctx_ = nullptr;
     model_ = nullptr;
     cache_.clear();
+    checkpoints_.clear();
     cancel_.store(false);
 }
 
@@ -124,15 +127,52 @@ std::string Engine::describe() {
     return out;
 }
 
-// Drops everything after the first n_keep tokens from the KV cache.
+// Drops everything after the first n_keep tokens from the model's memory, or more than that
+// when the model cannot go back to exactly there: then to the latest checkpoint that lies
+// within those tokens, and without one to nothing. cache_ says what is left.
 void Engine::forget_from(int n_keep) {
     llama_memory_t mem = llama_get_memory(ctx_);
-    if (n_keep <= 0 || !llama_memory_seq_rm(mem, 0, n_keep, -1)) {
-        // Some model families cannot drop part of a sequence. Start again from nothing.
-        llama_memory_clear(mem, true);
-        n_keep = 0;
+    if (n_keep > 0 && llama_memory_seq_rm(mem, 0, n_keep, -1)) {
+        cache_.resize(static_cast<size_t>(n_keep));
+        trim_checkpoints(n_keep);
+        return;
     }
-    cache_.resize(static_cast<size_t>(n_keep));
+    // Model families with a running state cannot drop part of a sequence.
+    for (int i = static_cast<int>(checkpoints_.size()) - 1; n_keep > 0 && i >= 0; i--) {
+        const Checkpoint & c = checkpoints_[static_cast<size_t>(i)];
+        if (c.pos > n_keep) continue;
+        const size_t got = llama_state_seq_set_data_ext(ctx_, c.data.data(), c.data.size(), 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+        // The running state is back at c.pos; the KV cache still has what came after it.
+        if (got == c.data.size() && llama_memory_seq_rm(mem, 0, c.pos, -1)) {
+            cache_.resize(static_cast<size_t>(c.pos));
+            trim_checkpoints(c.pos);
+            return;
+        }
+        break;  // the state may be half written: start again from nothing
+    }
+    llama_memory_clear(mem, true);
+    cache_.clear();
+    checkpoints_.clear();
+}
+
+// Remembers the running state as it is now, after all of cache_.
+bool Engine::save_checkpoint() {
+    const size_t size = llama_state_seq_get_size_ext(ctx_, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+    if (size == 0) return false;
+    Checkpoint c;
+    c.pos = static_cast<int>(cache_.size());
+    c.data.resize(size);
+    const size_t got = llama_state_seq_get_data_ext(ctx_, c.data.data(), size, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+    if (got == 0 || got > size) return false;
+    c.data.resize(got);
+    trim_checkpoints(c.pos - 1);  // one checkpoint per place
+    checkpoints_.push_back(std::move(c));
+    return true;
+}
+
+// Forgets the checkpoints that lie beyond what the cache holds.
+void Engine::trim_checkpoints(int n_cached) {
+    while (!checkpoints_.empty() && checkpoints_.back().pos > n_cached) checkpoints_.pop_back();
 }
 
 // Decodes n tokens at positions pos0… in chunks of at most n_batch_. On success they are in
@@ -164,7 +204,7 @@ bool Engine::decode(const int32_t * tokens, int n, int pos0, bool logits_last) {
     return true;
 }
 
-Result Engine::run(const std::string & prompt, int max_tokens) {
+Result Engine::run(const std::string & prompt, int max_tokens, const std::vector<size_t> & stable) {
     std::lock_guard<std::mutex> lock(mu_);
     Result r;
     if (ctx_ == nullptr) {
@@ -212,8 +252,43 @@ Result Engine::run(const std::string & prompt, int max_tokens) {
     keep = static_cast<int>(cache_.size());
     r.cached_tokens = keep;
 
-    // 3. Prefill: the rest of the prompt.
-    if (!decode(tokens.data() + keep, n - keep, keep, true)) {
+    // 3. Where to leave checkpoints on the way: where the tokens of a stable beginning end.
+    //    A token at such an end can come out differently with what follows it, so the place
+    //    is where the two token lists stop agreeing, not the length of the shorter one.
+    std::vector<int> marks;
+    if (recurrent_) {
+        for (size_t bytes : stable) {
+            if (bytes == 0 || bytes >= prompt.size() || static_cast<int>(marks.size()) >= MAX_CHECKPOINTS) continue;
+            std::vector<llama_token> head(bytes + 8);
+            const int hn = llama_tokenize(vocab, prompt.data(), static_cast<int32_t>(bytes), head.data(),
+                                          static_cast<int32_t>(head.size()), true, true);
+            if (hn <= 0) continue;
+            int same = 0;
+            while (same < hn && same < n - 1 && head[static_cast<size_t>(same)] == tokens[static_cast<size_t>(same)]) same++;
+            const bool have = std::any_of(checkpoints_.begin(), checkpoints_.end(), [same](const Checkpoint & c) { return c.pos == same; });
+            if (same > keep && !have && (marks.empty() || same > marks.back())) marks.push_back(same);
+        }
+        // Checkpoints at places this prompt does not ask for are from another task: make room.
+        if (!marks.empty() && static_cast<int>(checkpoints_.size() + marks.size()) > MAX_CHECKPOINTS) {
+            checkpoints_.erase(checkpoints_.begin(), checkpoints_.begin() +
+                               static_cast<long>(checkpoints_.size() + marks.size() - MAX_CHECKPOINTS));
+        }
+    }
+
+    // 4. Prefill: the rest of the prompt, stopping at each mark to save the state.
+    bool ok = true;
+    for (int mark : marks) {
+        const int at = static_cast<int>(cache_.size());
+        ok = decode(tokens.data() + at, mark - at, at, false);
+        if (!ok) break;
+        save_checkpoint();  // without one the next prompt is decoded from the start, as before
+    }
+    if (ok) {
+        const int at = static_cast<int>(cache_.size());
+        ok = decode(tokens.data() + at, n - at, at, true);
+    }
+    r.checkpoints = static_cast<int>(checkpoints_.size());
+    if (!ok) {
         r.prefill_us = ggml_time_us() - t1;
         r.code = cancel_.load() ? ABORTED : FAILED;
         char msg[64];
@@ -224,7 +299,7 @@ Result Engine::run(const std::string & prompt, int max_tokens) {
     const int64_t t2 = ggml_time_us();
     r.prefill_us = t2 - t1;
 
-    // 4. Generate, greedy.
+    // 5. Generate, greedy.
     std::string out;
     for (int i = 0; i < max_tokens; i++) {
         const llama_token tok = llama_sampler_sample(sampler_, ctx_, -1);

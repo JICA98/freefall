@@ -19,7 +19,6 @@ class ModelStore(private val dir: File) {
     data class Outcome(val ok: Boolean, val message: String, val sha256: String = "", val bytes: Long = 0)
 
     val modelFile = File(dir, MODEL_NAME)
-    val systemFile = File(dir, SYSTEM_NAME)
     private val partFile = File(dir, "$MODEL_NAME.part")
 
     fun present(): Boolean = modelFile.isFile && modelFile.length() > MIN_BYTES
@@ -77,40 +76,19 @@ class ModelStore(private val dir: File) {
     }
 
     /**
-     * Takes the model, and the system text if it lies next to it, from a folder such as
-     * `/data/local/tmp` (docs/09 §3). Recent Android versions do not let an app read that
-     * folder; the message then says how to copy the file in with adb instead.
+     * Takes the model from a folder such as `/data/local/tmp` (docs/09 §3). Recent Android
+     * versions do not let an app read that folder; the message then says how to copy the file
+     * in with adb instead.
      */
     fun importFrom(folder: File, expectedSha256: String, progress: (Long) -> Unit = {}): Outcome {
         val source = File(folder, MODEL_NAME)
-        val system = File(folder, SYSTEM_NAME)
-        var systemNote = ""
-        try {
-            if (system.isFile && system.canRead()) {
-                dir.mkdirs()
-                system.copyTo(systemFile, overwrite = true)
-                systemNote = " The system text was imported too."
-            }
-        } catch (e: Exception) {
-            systemNote = ""
-        }
         if (!source.exists() || !source.canRead()) {
-            return Outcome(false, "Android does not let this app read ${source.path}." + systemNote + " " + RUN_AS_HINT)
+            return Outcome(false, "Android does not let this app read ${source.path}. $RUN_AS_HINT")
         }
         return try {
-            source.inputStream().use { install(it, expectedSha256, progress) }.let { it.copy(message = it.message + systemNote) }
+            source.inputStream().use { install(it, expectedSha256, progress) }
         } catch (e: Exception) {
             Outcome(false, "Android does not let this app read ${source.path}. $RUN_AS_HINT")
-        }
-    }
-
-    /** The executor's system text: the one shipped in the APK, else one imported next to the model. */
-    fun systemText(shipped: String?): String? {
-        if (!shipped.isNullOrBlank()) return shipped.trimEnd('\n', '\r')
-        return try {
-            if (systemFile.isFile) systemFile.readText().trimEnd('\n', '\r').takeIf { it.isNotBlank() } else null
-        } catch (e: Exception) {
-            null
         }
     }
 
@@ -168,8 +146,11 @@ class ModelStore(private val dir: File) {
     }
 
     companion object {
-        const val MODEL_NAME = "ff-exec-08b-q8_0.gguf"
-        const val SYSTEM_NAME = "executor_system.txt"
+        /** The executor model of docs/10: `jica98/ff-exec-q35-08b-v1` on Hugging Face, the Q8_0 GGUF. */
+        const val MODEL_NAME = "ff-exec-q35-08b-v1-Q8_0.gguf"
+        const val MODEL_URL = "https://huggingface.co/jica98/ff-exec-q35-08b-v1/resolve/main/gguf/ff-exec-q35-08b-v1-Q8_0.gguf"
+        const val MODEL_SHA256 = "5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf"
+        const val MODEL_BYTES = 811_841_152L
         const val TMP_DIR = "/data/local/tmp"
         const val RUN_AS_HINT =
             "With a debug build, copy it in from a computer instead: adb shell run-as dev.zenithblue.freefall mkdir -p files/models, then " +

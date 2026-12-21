@@ -25,12 +25,14 @@ class ExecutorLoopTest {
     private class FakeEngine(vararg answers: String) : ExecEngine {
         val answers = ArrayDeque(answers.toList())
         val prompts = LinkedBlockingQueue<String>()
+        val stables = LinkedBlockingQueue<List<String>>()
         @Volatile var cancels = 0
         @Volatile var hold: java.util.concurrent.CountDownLatch? = null
         @Volatile var next = ExecResult.OK
 
-        override fun run(prompt: String, maxTokens: Int): ExecResult {
+        override fun run(prompt: String, maxTokens: Int, stable: List<String>): ExecResult {
             prompts.add(prompt)
+            stables.add(stable)
             hold?.await(5, TimeUnit.SECONDS)
             val code = next
             next = ExecResult.OK
@@ -48,7 +50,7 @@ class ExecutorLoopTest {
     private var loop: ExecutorLoop? = null
 
     private fun start(engine: FakeEngine): ExecutorLoop {
-        val l = ExecutorLoop(engine, "SYSTEM TEXT", { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock })
+        val l = ExecutorLoop(engine, { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock })
         loop = l
         thread(isDaemon = true) { l.runSteps() }
         return l
@@ -99,12 +101,19 @@ class ExecutorLoopTest {
         assertEquals(7L, act["seq"]!!.jsonPrimitive.content.toLong())
 
         val prompt = engine.prompts.poll(1, TimeUnit.SECONDS)!!
-        assertTrue(prompt.startsWith("<|im_start|>system\nSYSTEM TEXT<|im_end|>\n<|im_start|>user\n{\"subgoal\":\"Turn on dark theme\",\"goal\":\"Make the phone dark\",\"last\":[],\"screen\":{\"pkg\":\"com.android.settings\",\"n\":3,"))
+        // Format v1 (docs/10): the fixed system part, one header line, one line per element.
+        val header = """{"subgoal":"Turn on dark theme","goal":"Make the phone dark","last":[],"pkg":"com.android.settings","n":3,"trunc":false}"""
+        assertTrue(prompt.startsWith("<|im_start|>system\n${ModelPrompt.SYSTEM_V1}<|im_end|>\n<|im_start|>user\n$header\ne1 edit "))
         assertTrue(prompt.endsWith("<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"))
         // The model sees its own numbering, top to bottom.
-        assertTrue(prompt.contains(""""id":"e1","r":"edit""""))
-        assertTrue(prompt.contains(""""id":"e2","r":"sw""""))
+        assertTrue(prompt.contains("\ne2 sw "))
         assertFalse(prompt.contains("e12"))
+        // The engine is told what the next prompts will share: the system part, and this subgoal's header.
+        val stable = engine.stables.poll(1, TimeUnit.SECONDS)!!
+        assertEquals(2, stable.size)
+        assertEquals(ModelPrompt.FIXED_PREFIX, stable[0])
+        assertEquals(ModelPrompt.FIXED_PREFIX + """{"subgoal":"Turn on dark theme","goal":"Make the phone dark","last":[""", stable[1])
+        assertTrue(prompt.startsWith(stable[1]))
     }
 
     @Test
@@ -144,7 +153,7 @@ class ExecutorLoopTest {
         val done = next("act")
         assertEquals("""[{"done":"Dark theme is on"}]""", actions(done).toString())
         engine.prompts.poll(1, TimeUnit.SECONDS)
-        assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"tap":"e2"}],"screen""""))
+        assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"tap":"e2"}],"pkg""""))
         // After done the subgoal is over: its result is reported, and nothing more is asked.
         l.onMessage(result(done["aid"]!!.jsonPrimitive.content))
         next("exec_step")

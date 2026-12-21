@@ -1328,78 +1328,118 @@ async def check_draw(run: Run, ch: Check) -> None:
     )
 
 
+EXEC_MODEL_NAME = "ff-exec-q35-08b-v1-Q8_0.gguf"
+EXEC_MODEL_SHA256 = "5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf"
+
+
+def sha256_of(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 async def check_executor(run: Run, ch: Check) -> None:
-    """docs/09 §3, as far as it can be checked without the real model and the phone: the
-    executor's process starts, loads a model through JNI, decides a step for a subgoal, sends it
-    as an `act`, reports the step's numbers, reuses the prompt's beginning on the next step and
-    writes both steps to bench.csv. The model is a 1 MB stand-in that cannot operate a phone,
-    so its answer is expected to be refused and turned into an `escalate`."""
+    """docs/09 §3 and docs/10 on this device: the executor's process starts, loads a model
+    through JNI, decides steps for a subgoal from the v1 prompt, sends them as `act`, reports
+    each step's numbers, reuses the prompt's beginning and writes the steps to bench.csv.
+
+    With the executor's own model (--exec-model is the file of docs/10, told by its SHA-256)
+    the model is asked to open Display from the Settings home screen, and the check also says
+    what it did. With any other file the model is a stand-in that cannot operate a phone: its
+    answer is expected to be refused and turned into an `escalate`.
+    """
     hub, adb = run.hub, run.adb
     model = run.args.exec_model
     if not model or not Path(model).is_file():
-        ch.status, ch.detail = UNVERIFIED, "no test model was given (--exec-model), so the on-device executor was not started"
+        ch.status, ch.detail = UNVERIFIED, "no model file was given (--exec-model), so the on-device executor was not started"
         return
     abi = adb.prop("ro.product.cpu.abi")
-    name, system_name = "ff-exec-08b-q8_0.gguf", "executor_system.txt"
-    system = run.out / system_name
-    system.write_text("TEST ONLY. A stand-in system text written by tools/device_test.py; it is not the executor's real one.\n")
-    steps_in = []
-    for local, remote in ((Path(model), name), (system, system_name)):
-        code, out = adb.run("push", str(local), f"/data/local/tmp/{remote}", timeout=120)
-        steps_in.append(code)
-        code, out = adb.run("shell", "run-as", PKG, "sh", "-c", f"'mkdir -p files/models && cp /data/local/tmp/{remote} files/models/{remote}'", timeout=120)
-        steps_in.append(code)
-    listing = adb.shell(f"run-as {PKG} ls files/models")[1]
-    if name not in listing or system_name not in listing:
-        ch.status, ch.detail = UNVERIFIED, f"could not copy the test model into the app with run-as ({steps_in}; {listing.strip()[:80]})"
+    real = await asyncio.to_thread(sha256_of, Path(model)) == EXEC_MODEL_SHA256
+    what = "the executor's own model (docs/10)" if real else "a stand-in model that cannot operate a phone"
+    name = EXEC_MODEL_NAME
+    code1, _ = await asyncio.to_thread(adb.run, "push", str(Path(model)), f"/data/local/tmp/{name}", timeout=900)
+    code2, _ = await asyncio.to_thread(
+        adb.run, "shell", "run-as", PKG, "sh", "-c", f"'mkdir -p files/models && cp /data/local/tmp/{name} files/models/{name}'", timeout=600,
+    )
+    await adb.ashell(f"rm -f /data/local/tmp/{name}")
+    listing = adb.shell(f"run-as {PKG} ls -l files/models")[1]
+    if name not in listing:
+        ch.status, ch.detail = UNVERIFIED, f"could not copy the model into the app with run-as ({code1}, {code2}; {listing.strip()[:80]})"
         return
 
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
     await hub.ensure_running()
     if not await run.open_app(SETTINGS_PKG):
         decide(ch, False, "could not open Settings")
         return
     await hub.settle()
+    home_act = hub.screen.meta.get("act")
+    wait_s = 300 if real else 120
 
-    async def one(sg: str) -> tuple[dict | None, dict | None, str]:
+    def steps_of(sg: str, since: int) -> list[dict]:
+        return [m for _, m in hub.msgs[since:] if m.get("type") == "exec_step" and m.get("sg") == sg]
+
+    async def one(sg: str, subgoal: str, goal: str, more: int) -> tuple[list[dict], dict | None, str]:
+        """Sends a subgoal; waits for its first step and for up to [more] further ones or its end."""
         since = hub.mark()
-        await hub.send({"v": V, "type": "subgoal", "sg": sg, "subgoal": "Open Display", "goal": "Turn on dark theme"})
-        step = await hub.wait(lambda m: m.get("type") == "exec_step" and m.get("sg") == sg, since, 120)
+        await hub.send({"v": V, "type": "subgoal", "sg": sg, "subgoal": subgoal, "goal": goal})
+        await hub.wait(lambda m: m.get("type") == "exec_step" and m.get("sg") == sg, since, wait_s)
+        deadline = time.monotonic() + (wait_s if more else 0)
+        while time.monotonic() < deadline:
+            got = steps_of(sg, since)
+            if not got or len(got) > more or any(w in str(got[-1].get("out")) for w in ('"done"', '"escalate"')) or not got[-1].get("ok"):
+                break
+            await hub.tick(1.0)
         status = next((m for _, m in reversed(hub.msgs[since:]) if m.get("type") == "exec_status"), None)
         error = next((str(m.get("reason")) for _, m in hub.msgs[since:] if m.get("type") == "error"), "")
-        return step, status, error
-
-    since0 = hub.mark()
-    first, status, error = await one("t1")
-    ready = next((m for _, m in hub.msgs[since0:] if m.get("type") == "exec_status" and m.get("state") == "ready"), None)
-    if first is None:
-        decide(ch, False, f"no step came for a subgoal on this {abi} device; the executor said: {status or 'nothing'}" + (f"; the app answered: {error}" if error else ""))
-        return
-    act = next((m for _, m in hub.msgs[since0:] if m.get("type") == "action_result" and m.get("aid") == first.get("aid")), None)
-    await hub.settle()
-    second, _, _ = await one("t2")
-    code, csv = adb.run("exec-out", "run-as", PKG, "cat", "files/logs/bench.csv", timeout=30)
-    rows = [ln for ln in csv.splitlines() if ln.startswith("exec:")]
-    if rows:
-        (run.out / "bench-exec.csv").write_text(csv.splitlines()[0] + "\n" + "\n".join(rows) + "\n")
+        return steps_of(sg, since), status, error
 
     def nums(m: dict | None) -> str:
         if m is None:
             return "no step"
-        return (f"{m.get('prompt_tokens')} prompt tokens, {m.get('cached_tokens')} from the cache, prefill {m.get('prefill_ms')} ms, "
-                f"generate {m.get('generate_ms')} ms, total {m.get('total_ms')} ms")
+        return f"{m.get('prompt_tokens')} prompt tokens, {m.get('cached_tokens')} from the cache"
+
+    since0 = hub.mark()
+    first, status, error = await one("t1", "Open Display", "Turn on dark theme", 3 if real else 0)
+    ready = next((m for _, m in hub.msgs[since0:] if m.get("type") == "exec_status" and m.get("state") == "ready"), None)
+    if not first:
+        decide(ch, False, f"no step came for a subgoal on this {abi} device with {what}; the executor said: {status or 'nothing'}" + (f"; the app answered: {error}" if error else ""))
+        return
+    act = next((m for _, m in hub.msgs[since0:] if m.get("type") == "action_result" and m.get("aid") == first[0].get("aid")), None)
+    await hub.settle()
+    after = run.where()
+    display_open = hub.pkg() == SETTINGS_PKG and hub.screen.meta.get("act") != home_act and hub.find(lambda n: "dark theme" in label(n).lower()) is not None
+    # A second subgoal on whatever screen is up now: the beginning of the prompt is reused.
+    second, _, _ = await one("t2", "Go back", "Turn on dark theme", 0)
+    code, csv = await asyncio.to_thread(adb.run, "exec-out", "run-as", PKG, "cat", "files/logs/bench.csv", timeout=30)
+    rows = [ln for ln in csv.splitlines() if ln.startswith("exec:")]
+    if rows:
+        (run.out / "bench-exec.csv").write_text(csv.splitlines()[0] + "\n" + "\n".join(rows) + "\n")
+    outs = [str(m.get("out")) for m in first]
+    reused = [int(m.get("cached_tokens") or 0) for m in first[1:] + second]
 
     good = (
-        ready is not None and act is not None and second is not None
-        and int(first.get("prompt_tokens") or 0) > 0 and int(second.get("cached_tokens") or 0) > 0 and len(rows) >= 2
+        ready is not None and act is not None and bool(second)
+        and int(first[0].get("prompt_tokens") or 0) > 0 and any(r > 0 for r in reused) and len(rows) >= 2
     )
+    if real:
+        # The model has to have written an action the app carried out, not something refused.
+        good = good and bool(act.get("ok")) and '"escalate"' not in outs[0] and outs[0].startswith('{"a":[')
     decide(
         ch, good,
-        f"with a 1 MB stand-in model on this {abi} emulator (it cannot operate a phone, and these are not the phone's timings): "
+        f"with {what} on this {abi} emulator (its timings are in the log and are not the phone's): "
         f"the executor's process reported {'ready: ' + str(ready.get('model'))[:60] + ' (' + str(ready.get('detail'))[:60] + ')' if ready else 'NO ready state'}; "
-        f"step 1: {nums(first)}; its answer went out as an `act` that the app answered "
-        f"{'ok' if act and act.get('ok') else (str(act.get('err')) if act else 'NOT AT ALL')}; "
-        f"step 2 on the same screen: {nums(second)}; bench.csv has {len(rows)} executor row(s)",
+        f"subgoal “Open Display” on Settings home: {len(first)} step(s), the model wrote {outs}; "
+        f"the first went out as an `act` that the app answered {'ok' if act and act.get('ok') else (str(act.get('err')) if act else 'NOT AT ALL')}; "
+        + (f"afterwards the screen was {after}, {'the Display page' if display_open else 'NOT the Display page'}; " if real else "")
+        + f"step 1: {nums(first[0])}; later steps reused {reused} tokens; bench.csv has {len(rows)} executor row(s)",
     )
+    for m in first + second:
+        log(f"  exec_step {m.get('sg')}#{m.get('step')}: {nums(m)}, prefill {m.get('prefill_ms')} ms, generate {m.get('generate_ms')} ms, "
+            f"total {m.get('total_ms')} ms, out {str(m.get('out'))[:80]}")
 
 
 async def check_stops(run: Run, ch: Check) -> None:
@@ -2592,7 +2632,7 @@ async def main_async(args: argparse.Namespace) -> int:
     web = run.add("webview", "Works with a WebView page: nodes from web content appear in the state", False)
     stop = run.add("stop", "Volume-down twice → `stopped`", True)
     recover = run.add("recover", "(extra) From Stopped, the bar's Start button resumes", False)
-    executor = run.add("executor", "(09 §3) The on-device executor starts, decides a step, reuses the prompt's beginning and logs to bench.csv (stand-in model)", False)
+    executor = run.add("executor", "(09 §3, 10) The on-device executor starts, decides steps from the v1 prompt, reuses the prompt's beginning and logs to bench.csv", False)
 
     code = 0
     try:
@@ -2622,7 +2662,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 if args.dump_tour or os.environ.get("FF_DUMP_TOUR"):
                     await run.group("Dump tour", [], lambda: dump_tour(run), 420)
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
-                await run.group("On-device executor", [executor], lambda: check_executor(run, executor), 400)
+                await run.group("On-device executor", [executor], lambda: check_executor(run, executor), 1800)
                 if args.ui_shots:
                     for mode in ("light", "dark"):
                         log(f"\n== Screenshots for docs/ui ({mode})")
@@ -2673,7 +2713,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--keep", action="store_true", help="leave the accessibility service on when done")
     p.add_argument("--no-fail", action="store_true", help="exit 0 even when a must check did not pass")
     p.add_argument("--dump-tour", action="store_true", help="also walk through a number of screens and print the tree behind each (inputs for the prompt's golden tests)")
-    p.add_argument("--exec-model", default=None, help="a small GGUF file to start the on-device executor with (a stand-in; see check_executor)")
+    p.add_argument("--exec-model", default=None, help="a GGUF file to start the on-device executor with: the model of docs/10, or a small stand-in (see check_executor)")
     p.add_argument("--ui-shots", action="store_true", help="also take the screenshots for docs/ui (light and dark) into <out>/ui")
     p.add_argument("--print-shots", action="store_true", help="print those screenshots into the log, scaled down (needs Pillow)")
     args = p.parse_args(argv)

@@ -61,7 +61,7 @@ class ExecutorHost(private val h: Harness) {
     /** Starts or stops the executor so that it matches the setting, the model and the session. */
     @Synchronized
     fun sync() {
-        val plan = plan(h.settings.executor, store.present(), systemText() != null)
+        val plan = plan(h.settings.executor, store.present())
         val want = h.sessionOpen && plan.run
         if (want && !bound) {
             h.local.executorToken = token
@@ -70,7 +70,6 @@ class ExecutorHost(private val h: Harness) {
                 .putExtra(ExecutorService.EXTRA_PORT, Settings.LOCAL_PORT)
                 .putExtra(ExecutorService.EXTRA_TOKEN, token)
                 .putExtra(ExecutorService.EXTRA_MODEL, store.modelFile.absolutePath)
-                .putExtra(ExecutorService.EXTRA_SYSTEM, systemText().orEmpty())
             bound = try {
                 h.service.bindService(intent, connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
             } catch (e: Exception) {
@@ -170,15 +169,6 @@ class ExecutorHost(private val h: Harness) {
         }
     }
 
-    fun systemText(): String? {
-        val shipped = try {
-            h.service.assets.open(ModelStore.SYSTEM_NAME).use { it.readBytes().toString(Charsets.UTF_8) }
-        } catch (e: Exception) {
-            null
-        }
-        return store.systemText(shipped)
-    }
-
     class Plan(val run: Boolean, val problem: String)
 
     companion object {
@@ -188,16 +178,12 @@ class ExecutorHost(private val h: Harness) {
         const val WAITING_SUBGOAL_MS = 60_000L
 
         /**
-         * On-device: run, and say what is missing when it cannot. Auto: run when everything is
+         * On-device: run, and say what is missing when it cannot. Auto: run when the model is
          * there, otherwise leave every step to the controller without complaint. Cloud: never.
          */
-        fun plan(setting: String, modelPresent: Boolean, systemPresent: Boolean): Plan {
+        fun plan(setting: String, modelPresent: Boolean): Plan {
             if (setting == "cloud") return Plan(false, "")
-            val missing = when {
-                !modelPresent -> "No model is installed. Install it under Developer → On-device model."
-                !systemPresent -> "The executor's system text (${ModelStore.SYSTEM_NAME}) is not in this build and was not imported."
-                else -> ""
-            }
+            val missing = if (modelPresent) "" else "No model is installed. Install it under Developer → On-device model."
             return if (missing.isEmpty()) Plan(true, "") else Plan(false, if (setting == "device") missing else "")
         }
     }
