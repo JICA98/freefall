@@ -1347,9 +1347,11 @@ async def check_executor(run: Run, ch: Check) -> None:
     each step's numbers, reuses the prompt's beginning and writes the steps to bench.csv.
 
     With the executor's own model (--exec-model is the file of docs/10, told by its SHA-256)
-    the model is asked to open Display from the Settings home screen, and the check also says
-    what it did. With any other file the model is a stand-in that cannot operate a phone: its
-    answer is expected to be refused and turned into an `escalate`.
+    the model is asked to open "Network & internet", a row that is on the Settings home screen,
+    and the check also says whether that page came up. Whether it did is reported and is not
+    what passes the check: the check is about the path, not about how good the model is. With
+    any other file the model is a stand-in that cannot operate a phone: its answer is expected
+    to be refused and turned into an `escalate`.
     """
     hub, adb = run.hub, run.adb
     model = run.args.exec_model
@@ -1382,6 +1384,14 @@ async def check_executor(run: Run, ch: Check) -> None:
     def steps_of(sg: str, since: int) -> list[dict]:
         return [m for _, m in hub.msgs[since:] if m.get("type") == "exec_step" and m.get("sg") == sg]
 
+    def target_open() -> bool:
+        return (
+            hub.pkg() == SETTINGS_PKG and hub.screen.meta.get("act") != home_act
+            and hub.find(lambda n: label(n).lower().startswith("hotspot & tethering")) is not None
+        )
+
+    seen = {"target": False}
+
     async def one(sg: str, subgoal: str, goal: str, more: int) -> tuple[list[dict], dict | None, str]:
         """Sends a subgoal; waits for its first step and for up to [more] further ones or its end."""
         since = hub.mark()
@@ -1390,6 +1400,7 @@ async def check_executor(run: Run, ch: Check) -> None:
         deadline = time.monotonic() + (wait_s if more else 0)
         while time.monotonic() < deadline:
             got = steps_of(sg, since)
+            seen["target"] = seen["target"] or target_open()
             if not got or len(got) > more or any(w in str(got[-1].get("out")) for w in ('"done"', '"escalate"')) or not got[-1].get("ok"):
                 break
             await hub.tick(1.0)
@@ -1403,7 +1414,7 @@ async def check_executor(run: Run, ch: Check) -> None:
         return f"{m.get('prompt_tokens')} prompt tokens, {m.get('cached_tokens')} from the cache"
 
     since0 = hub.mark()
-    first, status, error = await one("t1", "Open Display", "Turn on dark theme", 3 if real else 0)
+    first, status, error = await one("t1", "Open Network & internet", "Turn on Wi-Fi", 3 if real else 0)
     ready = next((m for _, m in hub.msgs[since0:] if m.get("type") == "exec_status" and m.get("state") == "ready"), None)
     if not first:
         decide(ch, False, f"no step came for a subgoal on this {abi} device with {what}; the executor said: {status or 'nothing'}" + (f"; the app answered: {error}" if error else ""))
@@ -1411,9 +1422,9 @@ async def check_executor(run: Run, ch: Check) -> None:
     act = next((m for _, m in hub.msgs[since0:] if m.get("type") == "action_result" and m.get("aid") == first[0].get("aid")), None)
     await hub.settle()
     after = run.where()
-    display_open = hub.pkg() == SETTINGS_PKG and hub.screen.meta.get("act") != home_act and hub.find(lambda n: "dark theme" in label(n).lower()) is not None
+    page_open = seen["target"] or target_open()
     # A second subgoal on whatever screen is up now: the beginning of the prompt is reused.
-    second, _, _ = await one("t2", "Go back", "Turn on dark theme", 0)
+    second, _, _ = await one("t2", "Go back", "Turn on Wi-Fi", 0)
     code, csv = await asyncio.to_thread(adb.run, "exec-out", "run-as", PKG, "cat", "files/logs/bench.csv", timeout=30)
     rows = [ln for ln in csv.splitlines() if ln.startswith("exec:")]
     if rows:
@@ -1432,9 +1443,9 @@ async def check_executor(run: Run, ch: Check) -> None:
         ch, good,
         f"with {what} on this {abi} emulator (its timings are in the log and are not the phone's): "
         f"the executor's process reported {'ready: ' + str(ready.get('model'))[:60] + ' (' + str(ready.get('detail'))[:60] + ')' if ready else 'NO ready state'}; "
-        f"subgoal “Open Display” on Settings home: {len(first)} step(s), the model wrote {outs}; "
+        f"subgoal “Open Network & internet” on Settings home: {len(first)} step(s), the model wrote {outs}; "
         f"the first went out as an `act` that the app answered {'ok' if act and act.get('ok') else (str(act.get('err')) if act else 'NOT AT ALL')}; "
-        + (f"afterwards the screen was {after}, {'the Display page' if display_open else 'NOT the Display page'}; " if real else "")
+        + (f"the Network & internet page {'came up' if page_open else 'did NOT come up'} (at the end the screen was {after}); " if real else "")
         + f"step 1: {nums(first[0])}; later steps reused {reused} tokens; bench.csv has {len(rows)} executor row(s)",
     )
     for m in first + second:
