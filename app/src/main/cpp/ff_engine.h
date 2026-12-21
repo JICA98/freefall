@@ -53,6 +53,9 @@ class Engine {
 
     // Returns "" or what went wrong. Loads with mmap and creates the one context.
     std::string load(const std::string & path, int n_ctx, int n_threads, int n_batch);
+
+    // Changes the thread count of the loaded model; the next run() uses it. No model: nothing.
+    void set_threads(int n_threads);
     void unload();
     bool loaded();
 

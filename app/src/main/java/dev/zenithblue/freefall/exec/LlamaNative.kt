@@ -7,7 +7,11 @@ package dev.zenithblue.freefall.exec
 internal object LlamaNative {
     external fun init(backendDir: ByteArray)
 
+    /** Lets the calling thread run on these CPUs only; threads it creates afterwards inherit that. */
     external fun pin(cpus: IntArray): Boolean
+
+    /** Changes the loaded model's thread count; takes effect with the next [run]. */
+    external fun setThreads(nThreads: Int)
 
     external fun load(path: ByteArray, nCtx: Int, nThreads: Int, nBatch: Int): ByteArray
 

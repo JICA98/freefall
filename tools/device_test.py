@@ -985,7 +985,9 @@ async def check_onboarding(run: Run, ch: Check) -> None:
             break
         await run.step({"tap": button["id"]})
     await hub.settle()
-    home = run.at() == "home"
+    # Between the last card and the home screen the system reports an empty screen for a moment
+    # (seen stable, with no nodes, on a slow CI emulator), so wait for the home screen itself.
+    home = await hub.wait_screen(lambda _: run.at() == "home", 6)
     opened = await wait_pill(run, lambda p: "Running" in p["words"] and "expanded" in p["words"], 0, 4)
     works = Hub.ok(await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5))
     decide(
@@ -1435,6 +1437,8 @@ async def check_executor(run: Run, ch: Check) -> None:
     good = (
         ready is not None and act is not None and bool(second)
         and int(first[0].get("prompt_tokens") or 0) > 0 and any(r > 0 for r in reused) and len(rows) >= 2
+        # The ready line names the cores Android allows the executor's process (DEVIATIONS item 75).
+        and re.search(r"\d+ threads?\b.*\(allowed [0-9,\-]+", str(ready.get("detail"))) is not None
     )
     if real:
         # The model has to have written an action the app carried out, not something refused.
@@ -1442,7 +1446,7 @@ async def check_executor(run: Run, ch: Check) -> None:
     decide(
         ch, good,
         f"with {what} on this {abi} emulator (its timings are in the log and are not the phone's): "
-        f"the executor's process reported {'ready: ' + str(ready.get('model'))[:60] + ' (' + str(ready.get('detail'))[:60] + ')' if ready else 'NO ready state'}; "
+        f"the executor's process reported {'ready: ' + str(ready.get('model'))[:60] + ' (' + str(ready.get('detail'))[:110] + ')' if ready else 'NO ready state'}; "
         f"subgoal “Open Network & internet” on Settings home: {len(first)} step(s), the model wrote {outs}; "
         f"the first went out as an `act` that the app answered {'ok' if act and act.get('ok') else (str(act.get('err')) if act else 'NOT AT ALL')}; "
         + (f"the Network & internet page {'came up' if page_open else 'did NOT come up'} (at the end the screen was {after}); " if real else "")

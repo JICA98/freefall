@@ -73,7 +73,7 @@ adb shell run-as dev.zenithblue.freefall cp /data/local/tmp/ff-exec-q35-08b-v1-Q
 
 The prompt is format v1 of docs/10 (see [Executor prompt](#executor-prompt-format-v1)); its system text is in the code.
 
-Then close and start Freefall once (or change the Executor setting) so it picks the file up. Home and Settings show the model's name and the last step's time. To give it work:
+Then close and start Freefall once (or change the Executor setting) so it picks the file up. Home and Settings show the model's name and the last step's time. The timeline's `ready` line says how many threads the model has and on which cores: it gets one per big core that Android allows the executor's process, and that is checked again before every step. To give it work:
 
 - with no controller connected, type a request into the bar: it becomes the goal and the subgoal;
 - from a controller, `subgoal Open Display settings | Turn on dark theme` (subgoal, then the goal after `|`).

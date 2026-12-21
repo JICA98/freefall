@@ -216,5 +216,24 @@ class TouchArbiter(
         const val LAUNCH_HOLD_MS = 3000L
         const val DOUBLE_PRESS_MS = 1000L
         const val NS_PER_MS = 1_000_000L
+
+        /** An event that says it waited longer than this for the main thread is not believed. */
+        const val MAX_EVENT_WAIT_MS = 5000L
+
+        /**
+         * When a touch happened, on the clock of the masks. A touch is heard about on the main
+         * thread, and a busy main thread hears late: one of the agent's own clicks was heard
+         * more than [TOUCH_GRACE_MS] after its action had ended and was taken for the user's
+         * finger. The event carries the time it was made, so that time is used, not the time
+         * it arrived.
+         *
+         * @param arrivalNs elapsedRealtimeNanos when the event reached the main thread
+         * @param uptimeNowMs uptimeMillis at that same moment
+         * @param eventTimeMs the event's own time (MotionEvent.getEventTime, uptimeMillis base)
+         */
+        fun touchTimeNs(arrivalNs: Long, uptimeNowMs: Long, eventTimeMs: Long): Long {
+            val waitedMs = uptimeNowMs - eventTimeMs
+            return if (eventTimeMs > 0L && waitedMs in 0L..MAX_EVENT_WAIT_MS) arrivalNs - waitedMs * NS_PER_MS else arrivalNs
+        }
     }
 }

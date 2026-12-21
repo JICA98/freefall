@@ -118,8 +118,19 @@ int main(int argc, char ** argv) {
     ff::Result r9 = e.run(b, 12);
     CHECK(r9.code == ff::OK && r9.text == r3c.text, "after a cancel: %d warm '%s' / cold '%s'", r9.code, r9.text.c_str(), r3c.text.c_str());
 
+    // 8. Another thread count (Android changed the allowed cores): the model still answers
+    //    the same prompt; a count below 1 is ignored.
+    e.set_threads(1);
+    ff::Result r9b = e.run(c, 12);
+    e.set_threads(0);
+    e.set_threads(2);
+    ff::Result r9c = e.run(c, 12);
+    CHECK(r9b.code == ff::OK && r9c.code == ff::OK && r9b.prompt_tokens == r9c.prompt_tokens && r9b.prompt_tokens > 0,
+          "after a change of threads: %d and %d, %d and %d prompt tokens", r9b.code, r9c.code, r9b.prompt_tokens, r9c.prompt_tokens);
+
     e.unload();
     CHECK(!e.loaded(), "still loaded after unload");
+    e.set_threads(2);  // no model: nothing happens
     CHECK(e.run(a, 4).code == ff::NOT_LOADED, "run after unload");
     CHECK(e.load(model, 4096, 2, 16).empty(), "load after unload");
     ff::Result r10 = e.run(a, 12);

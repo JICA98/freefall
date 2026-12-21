@@ -95,6 +95,12 @@ std::string Engine::load(const std::string & path, int n_ctx, int n_threads, int
     return "";
 }
 
+void Engine::set_threads(int n_threads) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (ctx_ == nullptr || n_threads < 1) return;
+    llama_set_n_threads(ctx_, n_threads, n_threads);
+}
+
 void Engine::unload() {
     cancel_.store(true);
     std::lock_guard<std::mutex> lock(mu_);

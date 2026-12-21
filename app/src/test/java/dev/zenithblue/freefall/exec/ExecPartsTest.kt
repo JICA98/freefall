@@ -30,6 +30,85 @@ class ExecPartsTest {
         assertEquals(listOf(4, 5, 6, 7), CpuInfo.pinTo(big, sd855, 4))
     }
 
+    // What Android allows the process (its cpuset) decides the threads, not the phone's core list.
+
+    @Test
+    fun aCpuListIsReadAndWrittenTheWayTheKernelDoes() {
+        assertEquals(listOf(0, 1, 2, 3, 5, 6), CpuInfo.parseCpuList("0-3,5-6"))
+        assertEquals(listOf(0, 1, 2, 3, 5, 6), CpuInfo.parseCpuList(" 5-6,0-3\n"))
+        assertEquals(listOf(7), CpuInfo.parseCpuList("7"))
+        assertEquals(listOf(0, 2, 4), CpuInfo.parseCpuList("0,2,4"))
+        for (bad in listOf("", "a", "3-1", "1-2-3", "0-", "-1", "0,,1", "0-99999")) assertNull(bad, CpuInfo.parseCpuList(bad))
+        assertEquals("0-3,5-6", CpuInfo.formatCpuList(listOf(5, 0, 1, 6, 2, 3, 3)))
+        assertEquals("7", CpuInfo.formatCpuList(listOf(7)))
+        assertEquals("0,2,4-5", CpuInfo.formatCpuList(listOf(0, 2, 4, 5)))
+        assertEquals("", CpuInfo.formatCpuList(emptyList()))
+    }
+
+    @Test
+    fun theAllowedCoresComeFromTheStatusFileOfTheProcess() {
+        val status = "Name:\tfreefall:executor\nThreads:\t23\nCpus_allowed:\t6f\nCpus_allowed_list:\t0-3,5-6\nMems_allowed:\t1\n"
+        assertEquals(listOf(0, 1, 2, 3, 5, 6), CpuInfo.allowedFrom(status))
+        assertNull(CpuInfo.allowedFrom("Name:\tx\nCpus_allowed:\t6f\n"))
+        assertNull(CpuInfo.allowedFrom("Cpus_allowed_list:\tnonsense\n"))
+        assertNull(CpuInfo.allowedFrom(""))
+    }
+
+    /** The case of the test phone: the executor's process may use CPUs 0-3 and 5-6 only. */
+    @Test
+    fun onlyTheAllowedBigCoresGetAThread() {
+        val plan = CpuInfo.plan(sd855, listOf(0, 1, 2, 3, 5, 6))
+        assertEquals(2, plan.threads)
+        assertEquals(listOf(5, 6), plan.pin)
+        assertEquals(listOf(4, 5, 6, 7), plan.big)
+        assertEquals("2 threads pinned to CPUs 5-6 (allowed 0-3,5-6; big cores 4-7)", plan.describe())
+        assertEquals("2 threads, not pinned (allowed 0-3,5-6; big cores 4-7)", plan.describe(pinned = false))
+    }
+
+    @Test
+    fun withEveryCoreAllowedThePlanIsTheOldOne() {
+        val plan = CpuInfo.plan(sd855, (0..7).toList())
+        assertEquals(4, plan.threads)
+        assertEquals(listOf(4, 5, 6, 7), plan.pin)
+        // Not readable: as if every core were allowed, and the line says so.
+        val unknown = CpuInfo.plan(sd855, null)
+        assertEquals(4, unknown.threads)
+        assertEquals(listOf(4, 5, 6, 7), unknown.pin)
+        assertEquals("4 threads pinned to CPUs 4-7 (allowed unknown; big cores 4-7)", unknown.describe())
+        assertEquals(unknown.copy(allowed = null), CpuInfo.plan(sd855, emptyList()))
+    }
+
+    @Test
+    fun threeAllowedBigCoresGetThreeThreadsAndThePrimeCoreIsAmongThem() {
+        val plan = CpuInfo.plan(sd855, listOf(0, 1, 2, 3, 4, 6, 7))
+        assertEquals(3, plan.threads)
+        assertEquals(listOf(4, 6, 7), plan.pin)
+    }
+
+    @Test
+    fun withFewerThanTwoBigCoresAllowedThereAreTwoThreadsAndNoPin() {
+        val littleOnly = CpuInfo.plan(sd855, listOf(0, 1, 2, 3))
+        assertEquals(2, littleOnly.threads)
+        assertEquals(emptyList<Int>(), littleOnly.pin)
+        assertEquals("2 threads, not pinned (allowed 0-3; big cores 4-7)", littleOnly.describe())
+        val oneBig = CpuInfo.plan(sd855, listOf(0, 1, 2, 3, 7))
+        assertEquals(2, oneBig.threads)
+        assertEquals(emptyList<Int>(), oneBig.pin)
+        val oneCore = CpuInfo.plan(sd855, listOf(2))
+        assertEquals(1, oneCore.threads)
+        assertEquals("1 thread, not pinned (allowed 2; big cores 4-7)", oneCore.describe())
+    }
+
+    @Test
+    fun withoutBigCoresThereIsOneThreadPerAllowedCoreUpToFour() {
+        val alike = listOf<Long?>(2000000, 2000000, 2000000, 2000000, 2000000, 2000000)
+        assertEquals(CpuInfo.Plan(4, emptyList(), (0..5).toList(), emptyList()), CpuInfo.plan(alike, (0..5).toList()))
+        assertEquals(2, CpuInfo.plan(alike, listOf(1, 4)).threads)
+        assertEquals("2 threads, not pinned (allowed 0-1)", CpuInfo.plan(listOf(null, null), listOf(0, 1)).describe())
+        // Cores the phone does not have are not counted.
+        assertEquals(listOf(0, 1), CpuInfo.plan(listOf(null, null), listOf(0, 1, 9)).allowed)
+    }
+
     @Test
     fun withMoreBigCoresThanThreadsTheFastestArePicked() {
         val freqs = listOf<Long?>(1800000, 1800000, 2400000, 2400000, 2400000, 2400000, 2400000, 3000000)
