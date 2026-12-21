@@ -7,7 +7,7 @@ package dev.zenithblue.freefall.state
  *
  * When a screen is over the cap, in this order:
  *  1. drop plain text nodes, the ones farthest from anything that can be acted on first;
- *  2. cut every `t` to [SHORT_TEXT] characters;
+ *  2. cut every `t` to [SHORT_TEXT] characters ([Texts.cut]: never half an emoji);
  *  3. cut every `d` the same way, then drop `d` where the node has a `t`;
  *  4. drop what else cannot be acted on (images, the keyboard marker);
  *  5. drop the smallest elements that can be acted on.
@@ -80,8 +80,8 @@ object StateBudget {
         }
 
         dropFar(live.filter { it.node.role == "txt" && !interactive(it.node) })
-        if (size() > limit) rewrite { if (it.text.length > SHORT_TEXT) it.copy(text = it.text.take(SHORT_TEXT).trimEnd()) else it }
-        if (size() > limit) rewrite { if (it.desc.length > SHORT_TEXT) it.copy(desc = it.desc.take(SHORT_TEXT).trimEnd()) else it }
+        if (size() > limit) rewrite { if (it.text.length > SHORT_TEXT) it.copy(text = Texts.cut(it.text, SHORT_TEXT).trimEnd()) else it }
+        if (size() > limit) rewrite { if (it.desc.length > SHORT_TEXT) it.copy(desc = Texts.cut(it.desc, SHORT_TEXT).trimEnd()) else it }
         if (size() > limit) rewrite { if (it.desc.isNotEmpty() && it.text.isNotEmpty()) it.copy(desc = "") else it }
         if (size() > limit) dropFar(live.filter { !interactive(it.node) })
         if (size() > limit) {
