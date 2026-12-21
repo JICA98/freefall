@@ -1,0 +1,7 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-gallery screen and come back","last":[],"pkg":"com.android.gallery3d","n":6,"trunc":false}
+e1 btn cx @7,8
+e2 list #action_bar_spinner cls @28,8
+e3 btn d="Switch to Camera" #action_camera c @80,8
+e4 btn d="More options" cl @93,8
+e5 txt "Albums" #text1 @24,8
+e6 btn "Camera" c @50,50

@@ -1,0 +1,8 @@
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":7,"trunc":false}
+e1 btn "first row far left" c @2,11
+e2 btn "first row left" c @15,11
+e3 txt "first row right" @35,11
+e4 txt "second row" @2,21
+e5 txt "third row, second by order" @15,31
+e6 txt "third row, third by order" @15,32
+e7 txt "third row, first by order" @15,30

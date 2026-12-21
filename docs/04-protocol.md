@@ -19,6 +19,10 @@ Transport: WebSocket, compact JSON, one message per frame. Every message has `v:
 ```
 Omit empty fields (`d:""`, `rid:null`) to save tokens.
 
+**Size (docs/09 §1).** A state is kept under about 900 tokens for the on-device model, counted as 4 characters of the compact JSON `{"pkg","n","trunc","nodes"}` per token. `t` and `d` hold at most 60 characters, and `d` is left out when it only repeats `t`. Nodes off the screen are not sent. When a screen is still too large, plain text far from anything that can be acted on goes first, then `t` and `d` are cut to 40 characters, and `trunc` is `true`.
+
+**The keyboard.** Its keys are never sent. While it is open, `ime` is `true` and the state holds one node `{"id":"e52","r":"ime","t":"keyboard","b":[0,620,1000,960]}` over the area it covers, plus up to three words from its suggestion strip as ordinary nodes. The `ime` node is not a target (an action on it is answered `stale_id`); text is entered with `type`.
+
 **Diff** (same screen, small change)
 ```json
 {"v":1,"type":"diff","seq":43,"base":42,"stable":true,"loading":false,"t_event_ns":789,"t_ready_ns":901,

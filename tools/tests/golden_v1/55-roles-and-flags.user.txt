@@ -1,0 +1,11 @@
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":10,"trunc":false}
+e1 btn c @5,50
+e2 txt @15,50
+e3 img cl @25,50
+e4 edit ceF @35,50
+e5 list s @45,50
+e6 chk ckK @55,50
+e7 sw ckx @65,50
+e8 tab c @75,50
+e9 other @85,50
+e10 ime @95,50

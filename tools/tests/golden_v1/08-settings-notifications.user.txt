@@ -1,0 +1,14 @@
+{"subgoal":"Go back to the home screen","goal":"Open the settings-notifications screen and come back","last":[],"pkg":"com.android.settings","n":13,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Notifications" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 list #recycler_view sF @50,60
+e5 txt "Manage" #title @51,29
+e6 btn "App notifications; Control notifications from individual app" c @50,35
+e7 btn "Notification history; Show recent and snoozed notifications" c @50,43
+e8 txt "Conversation" #title @51,51
+e9 btn "Conversations; No priority conversations" c @50,58
+e10 btn "Bubbles; On / Conversations can appear as floating icons" c @50,66
+e11 txt "Privacy" #title @51,74
+e12 btn "Device & app notifications; Control which apps and devices c" c @50,80
+e13 btn "Notifications on lock screen; Hide silent conversations and" c @50,89

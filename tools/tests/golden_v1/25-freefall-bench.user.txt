@@ -1,0 +1,14 @@
+{"subgoal":"Go back to the home screen","goal":"Open the freefall-bench screen and come back","last":[],"pkg":"dev.zenithblue.freefall","n":13,"trunc":false}
+e1 list "SD react" sF @50,12
+e2 txt "REACTION_MS=396" #r @50,8
+e3 txt "Latency benchmark" @26,8
+e4 list s @50,53
+e5 btn "B1 native · local · 100 ms" #btnB1 c @50,28
+e6 btn "B2 native · local · 30 ms" #btnB2 c @50,33
+e7 btn "B3 native · remote · 100 ms" #btnB3 c @50,38
+e8 btn "B4 WebView · local · 100 ms" #btnB4 c @50,43
+e9 btn "Stop run" #btnStopRun c @50,48
+e10 txt "trial 1: 384 ms trial 2: 292 ms trial 3: 389 ms trial 4: 387" #tvResults @50,64
+e11 btn "EXPORT CSV" #btnBenchExport c @17,79
+e12 txt "Test button for the safety confirm sheet. It only writes a l" @50,86
+e13 btn "Send" #btnSend c @15,90

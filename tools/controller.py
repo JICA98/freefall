@@ -18,6 +18,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   wait 500 | wait stable         done "text" | escalate "text"
   state | show | frame [672] | highlight e9 [800] | say "text"
   confirm a18 0 yes|no | resume | stop | bench [native|webview] [n]
+  dump                           (debug builds: save the raw accessibility tree to logs/raw-*.json)
   raw {"v":1,...} | help | quit
 """
 from __future__ import annotations
@@ -184,6 +185,8 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
         return msg
     if cmd == "state":
         return {"v": V, "type": "get_state"}
+    if cmd == "dump":
+        return {"v": V, "type": "dump_raw"}
     if cmd == "frame":
         side = int(args[0]) if args else 672
         return {"v": V, "type": "get_frame", "req": ids.req(), "max_side": side}
@@ -260,6 +263,7 @@ class Screen:
             f"#{self.seq} {m.get('pkg', '?')}{m.get('act') or ''} n={len(self.nodes)}"
             f"{' stable' if m.get('stable') else ' moving'}{' loading' if m.get('loading') else ''}"
             f"{' ime' if m.get('ime') else ''}{' trunc' if m.get('trunc') else ''}"
+            f" ~{screen_tokens({'pkg': m.get('pkg') or '', 'trunc': m.get('trunc'), 'nodes': list(self.nodes.values())})} tok"
         )
         return "\n".join([head] + ["  " + node_line(n) for n in self.nodes.values()])
 
@@ -297,12 +301,22 @@ def describe(msg: dict, screen: Screen) -> str:
         if "err" in msg:
             return f"frame {msg.get('req')}: {msg['err']}"
         return f"frame {msg.get('req')}: {msg.get('w')}x{msg.get('h')} jpeg, {len(msg.get('jpeg_b64', '')) * 3 // 4} bytes"
+    if t == "raw":
+        return f"raw tree of #{msg.get('seq')}: {len(msg.get('dump', {}).get('windows', []))} window(s)"
     if t == "hello":
         return f"hello from {msg.get('device')} app {msg.get('app')} {msg.get('w')}x{msg.get('h')}"
     return json.dumps(msg, ensure_ascii=False)
 
 
 # --------------------------------------------------------------------------- benchmark maths
+
+
+def screen_tokens(state: dict) -> int:
+    """Size of a `state` as the on-device model reads it (docs/09 §1): the screen object
+    `{"pkg","n","trunc","nodes"}` as compact JSON, at about 4 characters per token."""
+    nodes = state.get("nodes", [])
+    screen = {"pkg": state.get("pkg", ""), "n": len(nodes), "trunc": bool(state.get("trunc")), "nodes": nodes}
+    return -(-len(json.dumps(screen, separators=(",", ":"), ensure_ascii=False)) // 4)
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -383,6 +397,16 @@ class Link:
             f.write(base64.b64decode(msg["jpeg_b64"]))
         return path
 
+    def save_raw(self, msg: dict, directory: str = "logs") -> str | None:
+        """Saves the answer to `dump` (the tree behind a state) as one JSON file."""
+        if "dump" not in msg:
+            return None
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, f"raw-{int(time.time())}-seq{msg.get('seq')}.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(msg["dump"], f, separators=(",", ":"), ensure_ascii=False)
+        return path
+
     def close(self) -> None:
         if self.log:
             self.log.close()
@@ -439,6 +463,8 @@ async def repl_session(link: Link, quiet_states: bool = False) -> None:
         if msg.get("type") == "frame":
             path = link.save_frame(msg)
             print(describe(msg, link.screen) + (f" -> {path}" if path else ""), flush=True)
+        elif msg.get("type") == "raw":
+            print(f"raw tree of #{msg.get('seq')} -> {link.save_raw(msg)}", flush=True)
         elif not (quiet_states and msg.get("type") in ("state", "diff")):
             print(describe(msg, link.screen), flush=True)
 

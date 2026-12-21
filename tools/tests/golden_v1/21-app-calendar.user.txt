@@ -1,0 +1,4 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-calendar screen and come back","last":[],"pkg":"com.android.calendar","n":3,"trunc":false}
+e1 list #action_bar_spinner cls @24,8
+e2 btn d="Today" #action_today c @93,8
+e3 txt "December 2026" #top_button_date @23,8

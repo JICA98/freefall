@@ -1,0 +1,11 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-phone screen and come back","last":[],"pkg":"com.android.dialer","n":10,"trunc":false}
+e1 txt d="Remove" #remove_view @50,9
+e2 btn "Search contacts" #search_view_container c @50,9
+e3 btn d="Start voice search" #voice_search_button c @81,9
+e4 btn d="More options" #main_options_menu_button cl @92,9
+e5 btn "No one is on your speed dial yet" #empty_list_view c @50,50
+e6 btn "ADD A FAVORITE" #empty_list_view_action c @50,56
+e7 btn d="key pad" #fab c @89,84
+e8 btn "Favorites" #speed_dial_tab c @17,92
+e9 btn "Recents" #call_log_tab c @50,92
+e10 btn "Contacts" #contacts_tab c @83,92

@@ -28,6 +28,9 @@ sealed class Inbound {
     /** An `act` whose action list did not parse. Answered with one `bad_action` result. */
     data class BadAct(val aid: String, val reason: String) : Inbound()
     object GetState : Inbound()
+
+    /** Debug builds only: the accessibility tree behind the latest state (see RawDump). */
+    object DumpRaw : Inbound()
     data class GetFrame(val req: String, val maxSide: Int) : Inbound()
     data class Highlight(val id: String, val ms: Int) : Inbound()
     data class Say(val text: String) : Inbound()
@@ -52,6 +55,12 @@ object Protocol {
         put("w", w)
         put("h", h)
         put("token", token)
+    }
+
+    /** Answer to `dump_raw` in debug builds. */
+    fun raw(seq: Long, dump: JsonObject): String = msg("raw") {
+        put("seq", seq)
+        put("dump", dump)
     }
 
     fun node(n: UiNode): JsonObject = buildJsonObject {
@@ -228,6 +237,7 @@ object Protocol {
                 }
             }
             "get_state" -> Inbound.GetState
+            "dump_raw" -> Inbound.DumpRaw
             "get_frame" -> {
                 val req = string(obj["req"]) ?: return Inbound.Invalid("get_frame needs req")
                 val side = int(obj["max_side"]) ?: DEFAULT_FRAME_SIDE

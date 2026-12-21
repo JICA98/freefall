@@ -39,12 +39,12 @@ The app opens no other network connection. The URL and token are stored in the a
 | Pill | Meaning |
 |---|---|
 | Running · 180 ms | The agent accepts actions. The number is the last action's time from receipt to done. |
-| Paused, tap to resume | You touched the screen (or an app changed it, see below). Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
+| Paused, tap to resume | You touched the screen or pressed a key. Queued actions were dropped. Tap the pill, or let the controller send `resume` two seconds after your last touch. |
 | Stopped, tap to open Freefall | Emergency stop: **press volume down twice within a second**. Only you can restart it, with "Set to Running" in the app. |
 
 After you touch the phone the agent is paused until someone resumes it. So a session with the controller usually starts with `resume`.
 
-"Treat clicks, scrolls and screen changes as my activity" is on by default, as the spec asks. If an app that scrolls or changes screens by itself keeps pausing the agent, switch it off: then only real touches and hardware keys pause it.
+Only a real touch on the screen or a hardware key pauses the agent. Pages that change by themselves (a live web page, a carousel) do not. The switch "Also treat clicks and scrolls that apps report as my activity" is off by default; switched on, a click or scroll that an app reports while the agent is not acting pauses it too.
 
 ## Reference controller
 
@@ -67,6 +67,7 @@ open Gmail         (an app by the name on its launcher icon)
 wait 500           wait stable          done "Dark theme is off"
 tap e14 ; wait stable ; key back        (one batch, up to 8 actions)
 state    show    frame    highlight e9    say "Turning off dark theme"
+dump     (debug builds: saves the raw accessibility tree behind the state to logs/)
 confirm a18 0 yes    resume    stop    bench native 30
 ```
 
@@ -77,6 +78,29 @@ Other modes:
 - `python tools/controller.py connect --url ws://127.0.0.1:8765` talks to the app's **local server** instead (switch it on in the app, then `adb forward tcp:8765 tcp:8765`). If a token is set in the app, pass `--token`.
 
 Tests: `python -m unittest discover -s tools/tests -v`.
+
+## Executor prompt (format v1)
+
+The on-device executor model reads the screen as one JSON header line and one line per element ([`docs/10-executor-prompt-v1.md`](docs/10-executor-prompt-v1.md)). `exec/PromptV1.kt` writes that; it is a port of the reference converter `tools/executor_v1/to_v1.py`, and it has to give the same bytes, because the model was trained on what that file wrote.
+
+```
+{"subgoal":"Open the Wi-Fi result","goal":"Turn on Wi-Fi","last":[{"tap":"e1"}],"pkg":"com.android.settings.intelligence","n":12,"trunc":false}
+e1 btn d="Navigate up" c @9,9
+e4 edit "wifi" #search_src_text cleF @46,9
+e6 btn "Wi-Fi; Network & internet > Internet" c @50,17
+…
+```
+
+The ids on the lines are the model's own (`e1…eN` by position, after anything that did not fit was dropped). `ModelView` maps them back to the protocol's stable ids before an action is dispatched.
+
+Golden tests: `tools/tests/golden_v1/` holds ModelView dumps (`.in.json`) and what `to_v1.py` writes for each (`.user.txt`, `.ids.json`).
+
+- `python tools/executor_v1/make_golden.py` writes the outputs with `to_v1.py`; `--check` compares instead.
+- `tools/tests/test_golden_v1.py` (part of the Python tests above) fails when a file is not what `to_v1.py` gives.
+- `PromptV1GoldenTest` (JVM) fails when the Kotlin port gives different bytes for any case.
+- `PromptV1RealScreensTest` (JVM) rebuilds the real cases from accessibility trees in `app/src/test/resources/dumps/` with the app's own code. `FF_WRITE_GOLDEN_INPUTS=1 ./gradlew testDebugUnitTest --tests '*PromptV1RealScreensTest'` writes their `.in.json` after a new tree was added.
+
+Where the port follows `to_v1.py` against the wording of docs/10: [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md), item 47.
 
 ## Benchmark
 
@@ -149,11 +173,13 @@ app/src/main/java/dev/zenithblue/freefall/
   net/      Protocol, ControllerClient, LocalServer, MiniWsServer, MessageRouter
   capture/  FrameCapture, ProjectionService
   overlay/  OverlayController (pill, touch watcher, confirm sheet), OverlayView
+  exec/     ModelView, PromptV1, ModelPrompt (the executor model's prompt, docs/10)
   bench/    ReactBench, DummyExecutor, BenchStats, LatencyLog
   log/      Timeline
   ui/       MainActivity, BenchActivity, Settings
 app/src/main/assets/action.schema.json   JSON Schema of the action grammar
 tools/controller.py                       reference controller
+tools/executor_v1/                        to_v1.py (reference converter of the prompt format), make_golden.py
 ```
 
 The state pipeline, the parser, the safety rules, the arbiter and the local WebSocket server are plain Kotlin without Android types, so they are covered by JVM unit tests in `app/src/test`.

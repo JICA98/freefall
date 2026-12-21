@@ -1,0 +1,15 @@
+{"subgoal":"Go back to the home screen","goal":"Open the app-files screen and come back","last":[],"pkg":"com.android.documentsui","n":14,"trunc":false}
+e1 list s @50,53
+e2 btn d="Show roots" c @7,8
+e3 btn d="Search" #option_menu_search c @82,8
+e4 btn d="More options" cl @94,8
+e5 txt "Downloads" @30,8
+e6 txt "Downloads" #breadcrumb_text @13,13
+e7 list s @50,18
+e8 chk "Images" ck @18,18
+e9 chk "Audio" ck @42,18
+e10 chk "Videos" ck @66,18
+e11 chk "Documents" ck @90,18
+e12 txt "Files in Downloads" #header_title @44,24
+e13 btn d="List view" #sub_menu_list c @88,24
+e14 txt "No items" #message @50,62

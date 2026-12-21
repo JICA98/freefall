@@ -1,0 +1,11 @@
+{"subgoal":"Go back to the home screen","goal":"Open the settings-battery screen and come back","last":[],"pkg":"com.android.settings","n":10,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Battery" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 txt "100 %" #usage_summary @21,30
+e5 txt "Charged" #bottom_summary @51,38
+e6 btn "Battery usage; View usage since last full charge" c @50,45
+e7 btn "Battery Saver; Off" c @50,54
+e8 btn "Battery percentage; Show battery percentage in status bar" c @50,62
+e9 sw "Battery percentage" #switch_widget k @89,62
+e10 txt "Remaining battery life is approximate and can change based o" #title @51,75

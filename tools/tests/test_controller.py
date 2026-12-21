@@ -59,6 +59,7 @@ class ParseCommandTest(unittest.TestCase):
 
     def test_other_messages(self):
         self.assertEqual({"v": 1, "type": "get_state"}, c.parse_command("state", self.ids))
+        self.assertEqual({"v": 1, "type": "dump_raw"}, c.parse_command("dump", self.ids))
         self.assertEqual({"v": 1, "type": "get_frame", "req": "f1", "max_side": 672}, c.parse_command("frame", self.ids))
         self.assertEqual({"v": 1, "type": "highlight", "id": "e9", "ms": 800}, c.parse_command("highlight e9", self.ids))
         self.assertEqual({"v": 1, "type": "say", "text": "Turning off dark theme"}, c.parse_command('say "Turning off dark theme"', self.ids))
@@ -140,6 +141,15 @@ def bench_row(trial, total_ms, ok=True):
 
 
 class BenchMathsTest(unittest.TestCase):
+    def test_screen_tokens_counts_the_screen_as_the_model_gets_it(self):
+        state = {
+            "v": 1, "type": "state", "seq": 9, "pkg": "com.x", "act": ".Main", "ime": True, "trunc": False,
+            "nodes": [{"id": "e1", "r": "btn", "t": "Größe", "b": [0, 0, 1000, 50], "f": "c"}],
+        }
+        screen = '{"pkg":"com.x","n":1,"trunc":false,"nodes":[{"id":"e1","r":"btn","t":"Größe","b":[0,0,1000,50],"f":"c"}]}'
+        self.assertEqual(-(-len(screen) // 4), c.screen_tokens(state))
+        self.assertEqual(-(-len('{"pkg":"","n":0,"trunc":false,"nodes":[]}') // 4), c.screen_tokens({}))
+
     def test_percentile(self):
         self.assertAlmostEqual(3.0, c.percentile([1, 2, 3, 4, 5], 50))
         self.assertAlmostEqual(4.6, c.percentile([1, 2, 3, 4, 5], 90))

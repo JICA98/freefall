@@ -1,0 +1,37 @@
+{"subgoal":"Turn on Bluetooth","goal":"Turn on Bluetooth","last":[],"pkg":"com.android.systemui","n":36,"trunc":false}
+e1 btn #scrim_behind c @50,50
+e2 btn "4:38" d="4:38 AM" #clock c @14,7
+e3 btn "T-Mobile" #carrier1 c @89,8
+e4 txt "Mon, Dec 21" #date @14,12
+e5 txt d="Battery charging, 100 percent." #batteryRemainingIcon @90,12
+e6 txt "100%" #battery_percentage_view @91,12
+e7 txt d="Phone three bars." #mobile_combo @81,12
+e8 img d="Wifi signal full." #wifi_signal @78,12
+e9 txt d="Display brightness" #brightness_slider @50,18
+e10 txt "Display brightness" #slider @50,18
+e11 list #qs_pager s @50,41
+e12 btn "Battery Saver, Unavailable" d="Battery Saver" l @26,26
+e13 btn "Screen Cast, Off" d="Screen Cast" c @73,26
+e14 txt "Battery Saver" #tile_label @29,25
+e15 txt "Screen Cast" #tile_label @74,25
+e16 txt "Unavailable" #app_label @29,27
+e17 txt "Off" #app_label @74,27
+e18 sw "Screen record, Start" ck @26,36
+e19 sw "Mic access, Available" d="Mic access" clkK @73,36
+e20 txt "Screen record" #tile_label @27,35
+e21 txt "Mic access" #tile_label @76,35
+e22 txt "Start" #app_label @27,37
+e23 txt "Available" #app_label @76,37
+e24 sw "Camera access, Available" d="Camera access" clkK @26,46
+e25 btn "Dump SysUI Heap, rss: 253M / 0B" cl @73,46
+e26 txt "Camera access" #tile_label @29,44
+e27 txt "Dump SysUI Heap" #tile_label @74,44
+e28 txt "Available" #app_label @29,47
+e29 txt "rss: 253M / 0B" #app_label @74,47
+e30 btn "Security & privacy, Check status" d="Security & privacy" cl @26,55
+e31 txt "Security & privacy" #tile_label @27,54
+e32 txt "Check status" #app_label @27,56
+e33 btn d="Edit order of settings." #edit c @90,62
+e34 txt d="Page 2 of 2" #footer_page_indicator @50,62
+e35 btn "Open settings." #settings_button_containe c @80,92
+e36 btn "Power menu" #pm_lite c @91,92

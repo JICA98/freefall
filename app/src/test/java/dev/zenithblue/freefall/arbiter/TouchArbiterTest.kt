@@ -10,7 +10,9 @@ class TouchArbiterTest {
     private fun ms(v: Long) = v * 1_000_000L
     private val events = ArrayList<String>()
 
-    private fun arbiter() = TouchArbiter({ now }).also {
+    /** [eventPause] = the switch that also takes clicks and scrolls reported by apps for the user. */
+    private fun arbiter(eventPause: Boolean = false) = TouchArbiter({ now }).also {
+        it.eventPauseEnabled = eventPause
         it.addListener(object : TouchArbiter.Listener {
             override fun onPaused(tNs: Long) { events.add("paused") }
             override fun onResumed(tNs: Long) { events.add("resumed") }
@@ -34,7 +36,7 @@ class TouchArbiterTest {
 
     @Test
     fun theCauseOfAPauseIsRemembered() {
-        val a = arbiter()
+        val a = arbiter(eventPause = true)
         a.onUiEvent(UiEvent.CLICKED, now)
         assertEquals("event CLICKED", a.lastPauseCause)
         a.resumeByUser()
@@ -63,14 +65,14 @@ class TouchArbiterTest {
 
     @Test
     fun ourOwnActionDoesNotCountAsUserActivity() {
-        val a = arbiter()
+        val a = arbiter(eventPause = true)
         a.actionStarted(now, gesture = true)
         a.onUserTouch(now + ms(10)) // the injected gesture itself
         a.onUiEvent(UiEvent.CLICKED, now + ms(20))
         now += ms(50)
         a.actionEnded(now, gesture = true)
         a.onUserTouch(now + ms(200)) // inside the 300 ms touch grace
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(900)) // the screen is still settling
+        a.onUiEvent(UiEvent.SCROLLED, now + ms(900)) // the screen is still settling
         assertEquals(AgentState.RUNNING, a.state)
 
         a.actionSettled(now + ms(1000))
@@ -82,23 +84,23 @@ class TouchArbiterTest {
 
     @Test
     fun anEarlySettleDoesNotEndTheMaskBeforeTheHoldTime() {
-        val a = arbiter()
+        val a = arbiter(eventPause = true)
         a.actionStarted(now, gesture = false)
         a.actionEnded(now, gesture = false) // default hold: 1 s
         a.actionSettled(now + ms(150)) // a quiet gap, the screen is not really done
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(900))
+        a.onUiEvent(UiEvent.SCROLLED, now + ms(900))
         assertEquals(AgentState.RUNNING, a.state)
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(1100))
+        a.onUiEvent(UiEvent.SCROLLED, now + ms(1100))
         assertEquals(AgentState.PAUSED_BY_USER, a.state)
     }
 
     @Test
-    fun openingAnAppHidesWindowChangesForThreeSeconds() {
-        val a = arbiter()
+    fun openingAnAppHidesItsEventsForThreeSeconds() {
+        val a = arbiter(eventPause = true)
         a.actionStarted(now, gesture = false)
         a.actionEnded(now, gesture = false, holdMs = TouchArbiter.LAUNCH_HOLD_MS)
         a.actionSettled(now + ms(200))
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(2500)) // the app finally shows its first screen
+        a.onUiEvent(UiEvent.SCROLLED, now + ms(2500)) // the app's first screen scrolls into place
         assertEquals(AgentState.RUNNING, a.state)
         a.onUserTouch(now + ms(2600)) // a real touch still pauses at once
         assertEquals(AgentState.PAUSED_BY_USER, a.state)
@@ -123,18 +125,18 @@ class TouchArbiterTest {
 
     @Test
     fun settleMaskIsCappedAtThreeSeconds() {
-        val a = arbiter()
+        val a = arbiter(eventPause = true)
         a.actionStarted(now, gesture = false)
         a.actionEnded(now, gesture = false)
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(2900))
+        a.onUiEvent(UiEvent.CLICKED, now + ms(2900))
         assertEquals(AgentState.RUNNING, a.state)
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(3100))
+        a.onUiEvent(UiEvent.CLICKED, now + ms(3100))
         assertEquals(AgentState.PAUSED_BY_USER, a.state)
     }
 
     @Test
     fun otherEventsAndDisabledEventPauseAreIgnored() {
-        val a = arbiter()
+        val a = arbiter(eventPause = true)
         a.onUiEvent(UiEvent.OTHER, now)
         assertEquals(AgentState.RUNNING, a.state)
         a.eventPauseEnabled = false
@@ -145,12 +147,57 @@ class TouchArbiterTest {
     }
 
     @Test
-    fun markSelfHidesTheAppsOwnWindowChanges() {
+    fun byDefaultOnlyRealTouchesAndKeysPause() {
         val a = arbiter()
-        a.markSelf(1000)
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(500))
+        assertFalse("the switch is off unless the user turns it on", TouchArbiter({ now }).eventPauseEnabled)
+        for (kind in UiEvent.values()) a.onUiEvent(kind, now)
         assertEquals(AgentState.RUNNING, a.state)
-        a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(1500))
+        a.onUserTouch(now + ms(1), "key")
+        assertEquals(AgentState.PAUSED_BY_USER, a.state)
+        a.resumeByUser()
+        now += ms(1000)
+        a.onUserTouch(now)
+        assertEquals(AgentState.PAUSED_BY_USER, a.state)
+    }
+
+    @Test
+    fun aPageThatChangesByItselfNeverPausesEvenWithTheSwitchOn() {
+        val a = arbiter(eventPause = true)
+        // A live web page or a carousel, long after the agent's last action.
+        for (i in 0 until 200) {
+            a.onUiEvent(UiEvent.WINDOW_STATE, now + ms(10_000L + i * 50))
+            a.onUiEvent(UiEvent.TEXT_CHANGED, now + ms(10_000L + i * 50 + 10))
+            a.onUiEvent(UiEvent.OTHER, now + ms(10_000L + i * 50 + 20)) // WINDOW_CONTENT_CHANGED and the rest
+        }
+        assertEquals(AgentState.RUNNING, a.state)
+        assertEquals(emptyList<String>(), events)
+        a.onUserTouch(now + ms(30_000)) // a real touch on that page still pauses at once
+        assertEquals(AgentState.PAUSED_BY_USER, a.state)
+        assertEquals("touch", a.lastPauseCause)
+    }
+
+    @Test
+    fun withTheSwitchOnClicksLongClicksAndScrollsCountOutsideOwnActions() {
+        for (kind in listOf(UiEvent.CLICKED, UiEvent.LONG_CLICKED, UiEvent.SCROLLED)) {
+            val a = arbiter(eventPause = true)
+            a.actionStarted(now, gesture = false)
+            a.onUiEvent(kind, now + ms(20)) // our own action is in flight
+            assertEquals(AgentState.RUNNING, a.state)
+            a.actionEnded(now + ms(50), gesture = false, holdMs = 0)
+            a.actionSettled(now + ms(100))
+            a.onUiEvent(kind, now + ms(5000))
+            assertEquals(kind.name, AgentState.PAUSED_BY_USER, a.state)
+            assertEquals("event ${kind.name}", a.lastPauseCause)
+        }
+    }
+
+    @Test
+    fun markSelfHidesTheAppsOwnEvents() {
+        val a = arbiter(eventPause = true)
+        a.markSelf(1000)
+        a.onUiEvent(UiEvent.CLICKED, now + ms(500))
+        assertEquals(AgentState.RUNNING, a.state)
+        a.onUiEvent(UiEvent.CLICKED, now + ms(1500))
         assertEquals(AgentState.PAUSED_BY_USER, a.state)
     }
 

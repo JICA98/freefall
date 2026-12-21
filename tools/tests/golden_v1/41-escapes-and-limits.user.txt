@@ -1,0 +1,17 @@
+{"subgoal":"Tap \"OK\"\nthen wait","goal":"Ünïcödé goal with a \\ backslash and a\ttab","last":[],"pkg":"com.example.app","n":16,"trunc":false}
+e1 txt "He said \"hi\" \\ and left" @50,5
+e2 txt "line one\nline two\ttabbed\rreturn" @50,10
+e3 txt "bell\u0007 nul\u0001 del sep  back\b feed\f esc\u001b" @50,15
+e4 btn "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀" c @50,20
+e5 btn "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" c @50,25
+e6 btn "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" c @50,30
+e7 img "Same" c @50,35
+e8 img "Text" d="Different from the text" cl @50,40
+e9 img d="dddddddddddddddddddddddddddddddddddddddd" c @50,45
+e10 img d="日本語の説明日本語の説明日本語の説明日本語の説明日本語の説明日本語の説明日本語の" c @50,50
+e11 edit #a_resource_id_of_exactly ceF @50,55
+e12 edit #a_resource_id_that_is_lo cep @50,60
+e13 chk "Ünïcödé — “quotes” ‘single’ …" ckK @50,65
+e14 sw "A/B </script> & <b>" ckx @50,70
+e15 txt "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀" @50,75
+e16 txt d="family 👨‍👩‍👧‍👦 family 👨‍👩‍👧‍👦 family 👨‍👩" @50,80

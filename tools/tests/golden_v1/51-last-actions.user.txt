@@ -1,0 +1,2 @@
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[{"open_app":"Gmail"},{"tap":"e12"},{"tap":{"x":500,"y":250}},{"long_press":"e3"},{"type":{"id":"e4","text":"héllo \"world\"\n","submit":true}},{"scroll":{"dir":"down"}},{"scroll":{"id":"e7","dir":"left"}},{"key":"back"},{"wait":{"until":"stable"}},{"wait":{"ms":500}},{"swipe":{"x1":1,"y1":2,"x2":3,"y2":4,"ms":300}},{"done":"finished 😀"},{"escalate":""}],"pkg":"com.example.app","n":1,"trunc":false}
+e1 btn "OK" c @50,50

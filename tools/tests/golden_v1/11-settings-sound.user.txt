@@ -1,0 +1,18 @@
+{"subgoal":"Go back to the home screen","goal":"Open the settings-sound screen and come back","last":[],"pkg":"com.android.settings","n":17,"trunc":false}
+e1 list #content_parent s @50,47
+e2 txt d="Sound & vibration" #collapsing_toolbar @50,12
+e3 btn d="Navigate up" c @7,8
+e4 list #recycler_view sF @50,60
+e5 txt "Media volume" #title @57,28
+e6 txt d="Media volume" #seekbar @57,32
+e7 txt "Call volume" #title @57,38
+e8 txt d="Call volume" #seekbar @57,42
+e9 txt "Ring volume" #title @57,48
+e10 txt d="Ring volume" #seekbar @57,52
+e11 txt "Notification volume" #title @57,58
+e12 txt d="Notification volume" #seekbar @57,62
+e13 txt "Alarm volume" #title @57,68
+e14 txt d="Alarm volume" #seekbar @57,72
+e15 btn "Do Not Disturb; Off" c @50,79
+e16 btn "Phone ringtone; Flutey Phone" c @50,88
+e17 btn "Media" c @50,93

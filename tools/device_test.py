@@ -28,6 +28,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import gzip
+import http.server
+import json
 import os
 import re
 import secrets
@@ -610,6 +613,8 @@ async def setup(run: Run, port: int, token: str) -> None:
     log(f"device: {run.device}")
 
     adb.shell("svc power stayon true")
+    # An emulator has a hardware keyboard and hides the on-screen one; the size checks need it.
+    adb.shell("settings put secure show_ime_with_hard_keyboard 1")
     adb.shell("input keyevent KEYCODE_WAKEUP")
     adb.shell("wm dismiss-keyguard")
 
@@ -786,6 +791,318 @@ async def check_type(run: Run, ch: Check) -> None:
     await hub.act({"key": "back"})
     await hub.act({"key": "home"})
     await hub.settle()
+
+
+async def fresh_state(hub: Hub) -> dict | None:
+    """Asks for a full state and returns that message (a diff carries no `ime` or `trunc`)."""
+    since = hub.mark()
+    await hub.send({"v": V, "type": "get_state"})
+    return await hub.wait(lambda m: m.get("type") == "state", since, 5)
+
+
+def print_block(name: str, data: bytes) -> None:
+    """Prints a file into the log as gzip + base64: CI artifacts cannot be fetched from everywhere."""
+    text = base64.b64encode(gzip.compress(data, 9)).decode()
+    log(f"-----BEGIN {name} (gzip, base64)-----")
+    for i in range(0, len(text), 100):
+        log(text[i:i + 100])
+    log(f"-----END {name}-----")
+
+
+async def dump_tour(run: Run) -> None:
+    """Walks through a number of real screens and prints the tree behind each one (`dump_raw`).
+
+    Not a check. The dumps become the inputs of the golden tests for the executor's prompt
+    (docs/10): the unit tests rebuild the state from them on the JVM.
+    """
+    hub, adb = run.hub, run.adb
+    taken: list[str] = []
+
+    async def pause(seconds: float = 1.6) -> None:
+        # An action is answered before its screen is reported; give the screen time to arrive.
+        await asyncio.sleep(seconds)
+        await hub.settle(quiet=0.8)
+
+    async def dump(name: str) -> None:
+        await hub.ensure_running()
+        since = hub.mark()
+        await hub.send({"v": V, "type": "dump_raw"})
+        raw = await hub.wait(lambda m: m.get("type") in ("raw", "error"), since, 6)
+        if raw is None or raw.get("type") != "raw":
+            log(f"  {name}: dump_raw was not answered with a dump")
+            return
+        data = json.dumps(raw["dump"], separators=(",", ":"), ensure_ascii=False).encode()
+        label2 = f"{len(taken) + 1:02d}-{name}"
+        (run.out / f"raw-tour-{label2}.json").write_bytes(data)
+        print_block(f"RAW DUMP tour-{label2}", data)
+        taken.append(f"{label2} ({run.where()})")
+
+    async def act(action: dict) -> bool:
+        await hub.ensure_running()
+        ok = Hub.ok(await hub.act(action))
+        await pause()
+        return ok
+
+    async def settings_row(prefix: str, name: str) -> None:
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await asyncio.sleep(0.8)
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        await pause(0.8)
+        for _ in range(4):
+            row = hub.find(text_starts(prefix))
+            if row is not None:
+                if await act({"tap": row["id"]}):
+                    await dump(name)
+                return
+            await act({"scroll": {"dir": "down"}})
+        log(f"  {name}: no row starting with “{prefix}”")
+
+    try:
+        await act({"key": "home"})
+        await dump("launcher")
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        await pause(0.8)
+        await dump("settings-home")
+        await act({"scroll": {"dir": "down"}})
+        await dump("settings-home-scrolled")
+        for prefix, name in (
+            ("Network", "settings-network"), ("Apps", "settings-apps"), ("Notifications", "settings-notifications"),
+            ("Battery", "settings-battery"), ("Storage", "settings-storage"), ("Sound", "settings-sound"),
+            ("Display", "settings-display"), ("Accessibility", "settings-accessibility"), ("System", "settings-system"),
+        ):
+            await settings_row(prefix, name)
+        # Search, empty and with a query: both have the keyboard up.
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await act({"open_app": SETTINGS_PKG})
+        await hub.wait_screen(lambda h: h.pkg() == SETTINGS_PKG and len(h.nodes()) > 3, 8)
+        bar = hub.find(lambda n: "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search"))
+        if bar is not None and await act({"tap": bar["id"]}):
+            await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 20)
+            await pause()
+            await dump("search-empty")
+            field = hub.find(lambda n: "e" in n.get("f", ""))
+            if field is not None and await act({"type": {"id": field["id"], "text": "blue"}}):
+                await pause(2.0)
+                await dump("search-results")
+        await act({"key": "back"})
+        await act({"key": "back"})
+        # The system's own panels.
+        await act({"key": "home"})
+        await adb.ashell("cmd statusbar expand-notifications")
+        await pause(2.0)
+        await dump("notification-shade")
+        await adb.ashell("cmd statusbar expand-settings")
+        await pause(2.0)
+        await dump("quick-settings")
+        await adb.ashell("cmd statusbar collapse")
+        await pause()
+        # Other apps of the image, by name; whatever opens is dumped under the name asked for.
+        for app in ("Clock", "Contacts", "Messaging", "Calendar", "Files", "Phone", "Gallery", "WebView Browser Tester"):
+            await act({"key": "home"})
+            before = hub.pkg()
+            if await act({"open_app": app}):
+                await hub.wait_screen(lambda h: h.pkg() != before and len(h.nodes()) > 0, 8)
+                await pause()
+                await dump("app-" + re.sub(r"[^a-z0-9]+", "-", app.lower()).strip("-"))
+            else:
+                log(f"  open_app “{app}” was refused")
+        await act({"open_app": PKG})
+        await pause()
+        await dump("freefall")
+    finally:
+        await adb.ashell("cmd statusbar collapse")
+        await hub.ensure_running()
+        await hub.act({"key": "home"})
+        await hub.settle()
+        log(f"  dump tour: {len(taken)} screens: " + "; ".join(taken))
+
+
+async def check_sizes(run: Run, home: Check, keyboard: Check) -> None:
+    """docs/09 §1 and §5: Settings home ≤ 500 tokens; Settings search with the keyboard open
+    ≤ 900 tokens and no keyboard keys in the state."""
+    hub = run.hub
+    await run.adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await asyncio.sleep(1.0)
+    await hub.ensure_running()
+    if not await run.open_app(SETTINGS_PKG):
+        decide(home, False, "could not open Settings")
+        return
+    state = await fresh_state(hub)
+    if state is None:
+        decide(home, False, "no state after get_state")
+        return
+    tokens = c.screen_tokens(state)
+    decide(
+        home, tokens <= 500 and not state.get("trunc"),
+        f"Settings home: {len(state.get('nodes', []))} nodes, {tokens} tokens (limit 500), trunc={str(bool(state.get('trunc'))).lower()}",
+    )
+
+    def is_search(n: dict) -> bool:
+        return "search" in (n.get("rid") or "").lower() or label(n).lower().startswith("search")
+
+    bar = await run.find_scrolling(is_search, direction="up", scrolls=4, what="search bar")
+    if bar is None:
+        keyboard.status, keyboard.detail = UNVERIFIED, "this Settings app shows no search bar in its state"
+        return
+    results = await hub.act({"tap": bar["id"]})
+    has_field = await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 8)
+    await hub.settle()
+    if not Hub.ok(results) or not has_field:
+        decide(keyboard, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared")
+        return
+    field = hub.find(lambda n: "e" in n.get("f", ""))
+    results = await hub.act({"type": {"id": field["id"], "text": "wifi"}})  # type: ignore[index]
+    await hub.settle(quiet=1.0)
+    state = None
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        state = await fresh_state(hub)
+        if state is not None and state.get("ime"):
+            break
+        await asyncio.sleep(0.7)
+    await run.shot("search-with-keyboard")
+    if state is None or not state.get("ime"):
+        keyboard.status, keyboard.detail = UNVERIFIED, (
+            f"the on-screen keyboard did not open on this device (type answered {Hub.err(results)}, `ime` stayed false)"
+        )
+    else:
+        nodes = state.get("nodes", [])
+        tokens = c.screen_tokens(state)
+        markers = [n for n in nodes if n.get("r") == "ime"]
+        box = markers[0]["b"] if markers else [0, 1001, 0, 1001]
+        window = markers[0].get("w") if markers else None
+        in_keyboard = [
+            n for n in nodes
+            if n.get("r") != "ime" and ((window is not None and n.get("w") == window) or n["b"][1] >= box[1])
+        ]
+        keys = [n for n in in_keyboard if len(label(n)) <= 1]
+        log(f"  keyboard marker: {markers[0] if markers else None}; other nodes in the keyboard area: "
+            f"{[label(n)[:20] for n in in_keyboard]}")
+        decide(
+            keyboard, tokens <= 900 and len(markers) == 1 and len(in_keyboard) <= 3 and not keys,
+            f"Settings search with the keyboard open: {len(nodes)} nodes, {tokens} tokens (limit 900), "
+            f"{len(markers)} keyboard node(s), {len(in_keyboard)} other node(s) from the keyboard"
+            + (f" of which {len(keys)} look like keys" if keys else "") + f", trunc={str(bool(state.get('trunc'))).lower()}",
+        )
+        # The tree behind this state, for the unit test that rebuilds it on the JVM.
+        since = hub.mark()
+        await hub.send({"v": V, "type": "dump_raw"})
+        raw = await hub.wait(lambda m: m.get("type") in ("raw", "error"), since, 6)
+        if raw is not None and raw.get("type") == "raw":
+            data = json.dumps(raw["dump"], separators=(",", ":"), ensure_ascii=False).encode()
+            (run.out / "raw-settings-search-keyboard.json").write_bytes(data)
+            print_block("RAW DUMP settings-search-keyboard", data)
+        else:
+            log(f"  dump_raw was not answered with a dump: {raw}")
+    await hub.act({"key": "back"})
+    await hub.act({"key": "back"})
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+
+LIVE_PAGE = b"""<!doctype html>
+<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Live page</title></head>
+<body style="font-size:20px">
+<h1>Live page test</h1>
+<p id="c">tick 0</p>
+<div id="s" style="height:120px;overflow:auto;border:1px solid #888"><div style="height:2400px">A carousel that moves by itself</div></div>
+<p id="n">news 0</p>
+<script>
+var i = 0;
+setInterval(function () {
+  i++;
+  document.getElementById('c').textContent = 'tick ' + i;
+  document.getElementById('s').scrollTop = (i * 40) % 2000;
+  if (i % 4 == 0) document.getElementById('n').textContent = 'news ' + (i / 4);
+}, 250);
+</script>
+</body></html>
+"""
+
+
+class LivePage(http.server.BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(LIVE_PAGE)))
+        self.end_headers()
+        self.wfile.write(LIVE_PAGE)
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+async def check_live_page(run: Run, ch: Check) -> None:
+    """docs/09 §4 and §5: a page that changes by itself does not pause the agent; a real touch still does."""
+    hub, adb = run.hub, run.adb
+    port = run.args.port + 1
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), LivePage)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        if run.is_emulator and not run.args.reverse:
+            url = f"http://10.0.2.2:{port}/live.html"
+        else:
+            adb.run("reverse", f"tcp:{port}", f"tcp:{port}")
+            url = f"http://127.0.0.1:{port}/live.html"
+        await hub.act({"key": "home"})
+        await hub.settle()
+        if not await hub.ensure_running():
+            decide(ch, False, "the agent could not be set to Running")
+            return
+        lm = run.logcat.mark()
+        since = hub.mark()
+        t_open = time.monotonic()
+        results = await hub.act({"open_url": url}, retry_paused=False)
+        if not Hub.ok(results):
+            ch.status, ch.detail = UNVERIFIED, f"open_url answered {Hub.err(results)}: no browser on this device took the page"
+            return
+        shown = await hub.wait_screen(lambda h: h.find(lambda n: label(n).startswith("tick ")) is not None, 12)
+        if not shown:
+            run.dump_screen("live page")
+            ch.status, ch.detail = UNVERIFIED, (
+                f"the browser ({hub.pkg()}) did not show the test page's text in its state within 12 s"
+            )
+            return
+        # Well past the 3 s for which the app hides its own action's events.
+        ticks = set()
+        while time.monotonic() - t_open < 12:
+            node = hub.find(lambda n: label(n).startswith("tick "))
+            if node is not None:
+                ticks.add(label(node))
+            await hub.tick(0.3)
+        watched = time.monotonic() - t_open
+        updates = len([1 for _, m in hub.msgs[since:] if m.get("type") in ("state", "diff")])
+        pauses = [m for _, m in hub.msgs[since:] if m.get("type") == "paused"]
+        cause = run.logcat.find(r"paused by user \((.*?)\)", lm)
+        still = await hub.act({"wait": {"ms": 10}}, retry_paused=False, timeout=5)
+        quiet = not pauses and Hub.ok(still)
+        await run.shot("live-page")
+        # A real touch on the page still pauses, and at once.
+        since2 = hub.mark()
+        t_touch = time.monotonic()
+        await adb.ashell(f"input tap {run.w // 2} {int(run.h * 0.8)}")
+        paused = await hub.wait_timed(lambda m: m.get("type") == "paused", since2, 5)
+        cause2 = run.logcat.find_last(r"paused by user \((.*?)\)", lm) if paused else None
+        decide(
+            ch, quiet and len(ticks) >= 3 and paused is not None,
+            f"{hub.pkg()} showed a page that changed by itself for {watched:.0f} s "
+            f"({len(ticks)} different counter values seen, {updates} state updates): "
+            + ("the agent stayed Running" if quiet else
+               f"the agent was PAUSED ({len(pauses)} time(s), cause in the app's log: {cause.group(1) if cause else 'not logged'})")
+            + "; a touch on the page then "
+            + (f"paused it (cause: {cause2.group(1) if cause2 else 'not logged'}; `paused` arrived "
+               f"{(paused[0] - t_touch) * 1000:.0f} ms after the adb command started)" if paused else "did NOT pause it"),
+        )
+        await asyncio.sleep(2.4)
+        await hub.ensure_running()
+        await hub.act({"key": "home"})
+        await hub.settle()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 async def check_open_by_name(run: Run, ch: Check) -> None:
@@ -1354,6 +1671,9 @@ async def main_async(args: argparse.Namespace) -> int:
     tapped = run.add("tap", "`tap` on “Display” (by id) opens it", True)
     ids = run.add("ids", "Ids for unchanged rows stay the same after `key back`", True)
     typed = run.add("type", "`type` into Settings search with `submit:true` shows results", True)
+    size_home = run.add("size-home", "(09 §5) Settings home fits in 500 tokens", False)
+    size_ime = run.add("size-keyboard", "(09 §5) Settings search with the keyboard open fits in 900 tokens, without keyboard keys", False)
+    live = run.add("live-page", "(09 §5) A page that changes by itself does not pause the agent; a real touch still does", False)
     by_name = run.add("open-name", "(extra) `open_app` with an app's name opens it; an unknown name is refused", False)
     pause = run.add("pause", "User touch during a `wait{ms:3000}` batch → `paused`, rest dropped, pill Paused; `resume` refused within 2 s, accepted after", True)
     confirm = run.add("confirm", "Tap on “Send” → confirm sheet with countdown; cancel works; controller `confirm ok` proceeds", True)
@@ -1375,12 +1695,16 @@ async def main_async(args: argparse.Namespace) -> int:
             else:
                 await run.group("Settings state tap ids", [pushed, tapped, ids], lambda: check_settings(run, pushed, tapped, ids), 120)
                 await run.group("Type into search", [typed], lambda: check_type(run, typed), 90)
+                await run.group("State size", [size_home, size_ime], lambda: check_sizes(run, size_home, size_ime), 120)
                 await run.group("Open app by name", [by_name], lambda: check_open_by_name(run, by_name), 90)
                 await run.group("User touch pauses", [pause], lambda: check_pause(run, pause), 60)
+                await run.group("Live page", [live], lambda: check_live_page(run, live), 90)
                 await run.group("Confirm sheet", [confirm], lambda: check_confirm(run, confirm), 120)
                 await run.group("Screen frame", [frame], lambda: check_frame(run, frame), 90)
                 bench_time = 4 * (args.trials * 14 + 70) + 120
                 await run.group("Benchmark", [b1, rest, web], lambda: check_bench(run, b1, rest, web), bench_time)
+                if args.dump_tour or os.environ.get("FF_DUMP_TOUR"):
+                    await run.group("Dump tour", [], lambda: dump_tour(run), 420)
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
@@ -1419,6 +1743,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-ui-enable", action="store_true", help="enable the service with adb only, skip the tap-through")
     p.add_argument("--keep", action="store_true", help="leave the accessibility service on when done")
     p.add_argument("--no-fail", action="store_true", help="exit 0 even when a must check did not pass")
+    p.add_argument("--dump-tour", action="store_true", help="also walk through a number of screens and print the tree behind each (inputs for the prompt's golden tests)")
     args = p.parse_args(argv)
     sys.exit(asyncio.run(main_async(args)))
 

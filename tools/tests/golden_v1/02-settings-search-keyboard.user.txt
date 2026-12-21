@@ -1,0 +1,13 @@
+{"subgoal":"Open the Wi-Fi result","goal":"Turn on Wi-Fi","last":[{"tap":"e1"},{"type":{"id":"e2","text":"wifi"}}],"pkg":"com.android.settings.intelligence","n":12,"trunc":false}
+e1 btn d="Navigate up" c @9,9
+e2 btn d="Clear query" #search_close_btn c @80,9
+e3 btn d="More options" cl @93,9
+e4 edit "wifi" #search_src_text cleF @46,9
+e5 list #list_results s @50,37
+e6 btn "Wi-Fi; Network & internet > Internet" c @50,17
+e7 btn "Wi-Fi scanning; Wi‑Fi scanning" c @50,25
+e8 btn "Wi-Fi certificate; More security & privacy > Encryption & cr" c @50,35
+e9 btn "Wi-Fi scanning; Location > Location services" c @50,44
+e10 btn "Wi-Fi MAC address; To view, choose saved network; About emul" c @50,54
+e11 btn "Wi-Fi control" c @50,61
+e12 ime "keyboard" @50,79 w=0
