@@ -146,7 +146,7 @@ The executor is a second client of this protocol. It runs in a process of its ow
 Controller → app. Work for the on-device executor; the app passes it on as it is (`goal` defaults to `subgoal`). A new `subgoal` replaces the one in work. The executor then acts on each settled screen until it sends `done` or `escalate`, which the controller sees as an `action_result` like any other. When no executor runs on the phone the app answers with `error`. `stop` stops it like everything else; after a user touch it waits for `resumed`.
 
 ```json
-{"v":1,"type":"exec_status","state":"ready","detail":"4 threads, pinned to the big cores, loaded in 2300 ms","model":"Final | 764 MB | 0.75 B parameters | context 2048"}
+{"v":1,"type":"exec_status","state":"ready","detail":"2 threads pinned to CPUs 5-6 (allowed 0-3,5-6; big cores 4-7), loaded in 2300 ms","model":"Final | 764 MB | 0.75 B parameters | context 2048"}
 {"v":1,"type":"exec_step","sg":"s3","step":2,"seq":41,"aid":"x7","prompt_tokens":730,"cached_tokens":726,"generated_tokens":9,
  "prefill_ms":80.2,"generate_ms":412.0,"total_ms":655.1,"t_ready_ns":0,"t_decided_ns":0,"t_dispatch_ns":0,"ok":true,"out":"{\"a\":[{\"tap\":\"e3\"}]}"}
 ```

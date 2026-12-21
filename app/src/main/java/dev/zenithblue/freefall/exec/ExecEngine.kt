@@ -68,9 +68,33 @@ interface ExecEngine {
 }
 
 /** llama.cpp through JNI. Every call but [cancel] must come from the one thread that loaded it. */
-class LlamaEngine private constructor(val description: String, val threads: Int, val pinned: Boolean, val loadMs: Long) : ExecEngine {
+class LlamaEngine private constructor(
+    val description: String,
+    private val freqs: List<Long?>,
+    plan: CpuInfo.Plan,
+    pinned: Boolean,
+    val loadMs: Long,
+) : ExecEngine {
+
+    /** Threads and cores in use now; they follow the cores Android allows this process. */
+    @Volatile
+    var plan: CpuInfo.Plan = plan
+        private set
+
+    @Volatile
+    var pinned: Boolean = pinned
+        private set
+
+    val threads: Int get() = plan.threads
+
+    /** Called on the model's thread when the allowed cores, and with them the plan, changed. */
+    var onCpuChange: ((String) -> Unit)? = null
+
+    /** "2 threads pinned to CPUs 5-6 (allowed 0-3,5-6; big cores 4-7)". */
+    fun cpuLine(): String = plan.describe(pinned)
 
     override fun run(prompt: String, maxTokens: Int, stable: List<String>): ExecResult {
+        followAllowedCpus()
         // The native side counts bytes; only a beginning of the prompt can be a mark.
         val marks = stable.filter { it.isNotEmpty() && prompt.startsWith(it) }.map { it.toByteArray(Charsets.UTF_8).size }.toIntArray()
         return ExecResult.parse(LlamaNative.run(prompt.toByteArray(Charsets.UTF_8), maxTokens, marks))
@@ -79,6 +103,23 @@ class LlamaEngine private constructor(val description: String, val threads: Int,
     override fun cancel() = LlamaNative.cancel()
 
     fun unload() = LlamaNative.unload()
+
+    /**
+     * Android can move this process to another cpuset at any time (a service starts, the app
+     * goes to the back), and that also undoes a pin. So before every step: read what is
+     * allowed now, change the thread count when the plan changed, and pin again.
+     */
+    private fun followAllowedCpus() {
+        val now = CpuInfo.plan(freqs, CpuInfo.readAllowed())
+        val changed = now != plan
+        if (changed && now.threads != plan.threads) LlamaNative.setThreads(now.threads)
+        val ok = applyPin(now)
+        if (changed || ok != pinned) {
+            plan = now
+            pinned = ok
+            onCpuChange?.invoke(cpuLine())
+        }
+    }
 
     companion object {
         const val LIBRARY = "ff_executor"
@@ -94,7 +135,8 @@ class LlamaEngine private constructor(val description: String, val threads: Int,
 
         /**
          * Loads the library and the model, on the calling thread, which becomes the model's
-         * thread. Pins that thread to the big cores first, so the model's own threads start there.
+         * thread. Pins that thread to the allowed big cores first, so the model's own threads
+         * start there ([CpuInfo.plan]).
          */
         fun load(path: String, nowMs: () -> Long): LlamaEngine {
             val isArm = (System.getProperty("os.arch") ?: "").let { it.contains("aarch64") || it.contains("arm64") }
@@ -108,9 +150,9 @@ class LlamaEngine private constructor(val description: String, val threads: Int,
             }
             LlamaNative.init(ByteArray(0))
             val freqs = CpuInfo.readMaxFreqs()
-            val big = CpuInfo.bigCores(freqs)
-            val threads = CpuInfo.threads(big, freqs.size)
-            val pinned = big.isNotEmpty() && LlamaNative.pin(CpuInfo.pinTo(big, freqs, threads).toIntArray())
+            val plan = CpuInfo.plan(freqs, CpuInfo.readAllowed())
+            val threads = plan.threads
+            val pinned = applyPin(plan)
             val t0 = nowMs()
             var err = ""
             for (attempt in 0 until 20) {
@@ -121,7 +163,17 @@ class LlamaEngine private constructor(val description: String, val threads: Int,
             }
             if (err.isNotEmpty()) throw LoadFailed(err)
             val description = String(LlamaNative.describe(), Charsets.UTF_8)
-            return LlamaEngine(description, threads, pinned, nowMs() - t0)
+            return LlamaEngine(description, freqs, plan, pinned, nowMs() - t0)
+        }
+
+        /**
+         * Pins the calling thread as [plan] says. A plan without a pin gives the thread back
+         * every allowed core, which undoes an earlier pin. True when the thread is pinned now.
+         */
+        private fun applyPin(plan: CpuInfo.Plan): Boolean {
+            if (plan.pin.isNotEmpty()) return LlamaNative.pin(plan.pin.toIntArray())
+            plan.allowed?.let { LlamaNative.pin(it.toIntArray()) }
+            return false
         }
     }
 }

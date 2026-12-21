@@ -90,11 +90,9 @@ class ExecutorService : Service() {
             waiting = listOfNotNull(early["state"], early["subgoal"])
             early.clear()
         }
-        status(
-            "ready",
-            "${e.threads} threads" + (if (e.pinned) ", pinned to the big cores" else ", not pinned") + ", loaded in ${e.loadMs} ms",
-            e.description,
-        )
+        status("ready", "${e.cpuLine()}, loaded in ${e.loadMs} ms", e.description)
+        // Android moved the process to another set of cores: say what the model runs on now.
+        e.onCpuChange = { line -> if (alive) status("ready", line, e.description) }
         for (text in waiting) l.onMessage(text)
         if (alive) l.runSteps()
         e.unload()
