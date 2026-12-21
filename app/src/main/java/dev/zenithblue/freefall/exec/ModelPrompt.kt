@@ -31,9 +31,11 @@ object ModelPrompt {
      * The user turn for one screen, and the view that maps the model's ids back.
      *
      * @param last the previous actions of this task, oldest first, as the model wrote them
+     * @param count tokens of a text for the model that reads the prompt ([ExecEngine.tokens]);
+     *   the screen's lines are kept under [PromptV1.MAX_TOKENS] with it
      */
-    fun turn(subgoal: String, goal: String, last: List<JsonElement>, state: ScreenState): PromptV1.Turn =
-        PromptV1.render(subgoal, goal, last, ModelView.of(state))
+    fun turn(subgoal: String, goal: String, last: List<JsonElement>, state: ScreenState, count: (String) -> Int): PromptV1.Turn =
+        PromptV1.render(subgoal, goal, last, ModelView.of(state), count)
 
     /** The whole prompt. The model's answer starts right after the last character. */
     fun build(user: String): String =

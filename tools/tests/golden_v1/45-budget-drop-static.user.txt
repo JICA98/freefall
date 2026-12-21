@@ -1,4 +1,4 @@
-{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":48,"trunc":true}
+{"subgoal":"Open Wi-Fi settings","goal":"Turn on Wi-Fi","last":[],"pkg":"com.example.app","n":37,"trunc":true}
 e1 btn "An interactive element whose text is lon" c @5,2
 e2 txt "Static text number 0 that just takes up " @8,6
 e3 btn "Go 0" c @94,6
@@ -9,41 +9,30 @@ e7 txt "Static text number 4 that just takes up " @22,12
 e8 txt "Static text number 5 that just takes up " @26,13
 e9 txt "Static text number 6 that just takes up " @30,15
 e10 btn "Go 6" c @94,15
-e11 txt "Static text number 7 that just takes up " @33,16
-e12 txt "Static text number 11 that just takes up" @48,22
-e13 txt "Static text number 12 that just takes up" @52,24
-e14 btn "Go 12" c @94,24
-e15 txt "Static text number 13 that just takes up" @56,25
-e16 txt "Static text number 14 that just takes up" @59,27
-e17 txt "Static text number 15 that just takes up" @63,28
-e18 txt "Static text number 16 that just takes up" @67,30
-e19 txt "Static text number 17 that just takes up" @70,31
-e20 txt "Static text number 18 that just takes up" @74,33
-e21 btn "Go 18" c @94,33
-e22 txt "Static text number 19 that just takes up" @78,34
-e23 txt "Static text number 20 that just takes up" @82,36
-e24 txt "Static text number 21 that just takes up" @85,37
-e25 txt "Static text number 22 that just takes up" @9,39
-e26 txt "Static text number 23 that just takes up" @13,40
-e27 btn "Go 24" c @94,42
-e28 btn "Go 30" c @94,51
-e29 txt "Static text number 34 that just takes up" @53,57
-e30 txt "Static text number 35 that just takes up" @57,58
-e31 txt "Static text number 36 that just takes up" @61,60
-e32 btn "Go 36" c @94,60
-e33 txt "Static text number 37 that just takes up" @64,61
-e34 txt "Static text number 38 that just takes up" @68,63
-e35 txt "Static text number 39 that just takes up" @72,64
-e36 txt "Static text number 40 that just takes up" @76,66
-e37 txt "Static text number 41 that just takes up" @79,67
-e38 txt "Static text number 42 that just takes up" @83,69
-e39 btn "Go 42" c @94,69
-e40 txt "Static text number 43 that just takes up" @87,70
-e41 btn "Go 48" c @94,78
-e42 txt "Static text number 54 that just takes up" @47,87
-e43 btn "Go 54" c @94,87
-e44 txt "Static text number 55 that just takes up" @51,88
-e45 txt "Static text number 56 that just takes up" @55,90
-e46 txt "Static text number 57 that just takes up" @58,91
-e47 txt "Static text number 58 that just takes up" @62,93
-e48 txt "Static text number 59 that just takes up" @66,94
+e11 btn "Go 12" c @94,24
+e12 txt "Static text number 14 that just takes up" @59,27
+e13 txt "Static text number 15 that just takes up" @63,28
+e14 txt "Static text number 16 that just takes up" @67,30
+e15 txt "Static text number 17 that just takes up" @70,31
+e16 txt "Static text number 18 that just takes up" @74,33
+e17 btn "Go 18" c @94,33
+e18 txt "Static text number 19 that just takes up" @78,34
+e19 txt "Static text number 20 that just takes up" @82,36
+e20 txt "Static text number 21 that just takes up" @85,37
+e21 btn "Go 24" c @94,42
+e22 btn "Go 30" c @94,51
+e23 txt "Static text number 35 that just takes up" @57,58
+e24 txt "Static text number 36 that just takes up" @61,60
+e25 btn "Go 36" c @94,60
+e26 txt "Static text number 37 that just takes up" @64,61
+e27 txt "Static text number 38 that just takes up" @68,63
+e28 txt "Static text number 39 that just takes up" @72,64
+e29 txt "Static text number 40 that just takes up" @76,66
+e30 txt "Static text number 41 that just takes up" @79,67
+e31 txt "Static text number 42 that just takes up" @83,69
+e32 btn "Go 42" c @94,69
+e33 txt "Static text number 43 that just takes up" @87,70
+e34 btn "Go 48" c @94,78
+e35 btn "Go 54" c @94,87
+e36 txt "Static text number 58 that just takes up" @62,93
+e37 txt "Static text number 59 that just takes up" @66,94

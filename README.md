@@ -138,7 +138,7 @@ e6 btn "Wi-Fi; Network & internet > Internet" c @50,17
 …
 ```
 
-The ids on the lines are the model's own (`e1…eN` by position, after anything that did not fit was dropped). `ModelView` maps them back to the protocol's stable ids before an action is dispatched.
+The lines may take 900 tokens of the model's own tokenizer ([`docs/12`](docs/12-prompt-rules-after-docs11.md)); a fuller screen loses elements nobody can act on first, then text length, then descriptions, then elements from the bottom. The ids on the lines are the model's own (`e1…eN` by position, after anything that did not fit was dropped). `ModelView` maps them back to the protocol's stable ids before an action is dispatched.
 
 Golden tests: `tools/tests/golden_v1/` holds ModelView dumps (`.in.json`) and what `to_v1.py` writes for each (`.user.txt`, `.ids.json`).
 

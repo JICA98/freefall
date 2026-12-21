@@ -148,7 +148,7 @@ class ExecutorLoop(
 
     private fun step(t: Task, s: ScreenState) {
         // The screen in format v1 (docs/10); `view` knows which stable id each of its lines stands for.
-        val turn = ModelPrompt.turn(t.subgoal, t.goal, t.last.takeLast(LAST_ACTIONS), s)
+        val turn = ModelPrompt.turn(t.subgoal, t.goal, t.last.takeLast(LAST_ACTIONS), s, engine::tokens)
         val view = turn.view
         val prompt = ModelPrompt.build(turn.user)
         // What the next prompts will share: the system part, and this subgoal's header.

@@ -84,7 +84,7 @@ class PromptV1RealScreensTest {
         for ((case, tree) in realCases()) {
             val snap = RawDump.toSnapshot(tree.readText(Charsets.UTF_8))
             val state = ScreenStateBuilder().build(snap, 1, true, 0L) { 1L }.state
-            val turn = ModelPrompt.turn("s", "g", emptyList(), state)
+            val turn = ModelPrompt.turn("s", "g", emptyList(), state, GoldenTokens.counter())
             val lines = turn.user.split("\n")
             assertEquals(case, turn.n, lines.size - 1)
             assertEquals(case, state.pkg, Json.parseToJsonElement(lines[0]).jsonObject["pkg"]!!.jsonPrimitive.content)

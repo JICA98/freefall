@@ -1,0 +1,1198 @@
+13	e1 btn "A" c @10,5
+18	e1 btn "An interactive element whose text is lon" c @5,2
+22	e1 btn "An interactive element whose text is longer than forty chara" c @5,2
+16	e1 btn "Back" c @10,5 w=0
+16	e1 btn "Button beta 1" c @50,1
+19	e1 btn "Key 1" #key_1 cl @37,1
+26	e1 btn "Key 1" d="Button number 1" #key_1 cl @37,1
+14	e1 btn "OK" c @50,50
+27	e1 btn "Row 1: a button whose label goes on well past forty characte" c @50,3
+23	e1 btn "Row 1: a button whose label goes on well" c @50,3
+17	e1 btn "battery" c @50,16 w=1
+29	e1 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,3
+34	e1 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,3
+16	e1 btn #scrim_behind c @50,50
+9	e1 btn c @0,1
+10	e1 btn c @5,50
+9	e1 btn c @7,9
+9	e1 btn cx @7,8
+14	e1 btn d="Alarm" c @11,9
+14	e1 btn d="Navigate up" c @9,9
+19	e1 img "Item 1" #item_1 c @50,2
+31	e1 img "Item 1" d="Description 1 that says more than the te" #item_1 c @50,2
+16	e1 list "SD react" sF @50,12
+14	e1 list #action_bar_spinner cls @24,8
+14	e1 list #content_parent s @50,47
+17	e1 list #settings_homepage_contai s @50,50
+13	e1 list #workspace s @50,50
+11	e1 list s @50,53
+19	e1 txt "He said \"hi\" \\ and left" @50,5
+16	e1 txt "Messaging" #alertTitle @50,42
+26	e1 txt "Paragraph 1: only text on this screen, nothing to press anyw" @50,2
+31	e1 txt "WebView Browser Tester 113.0.5672.136" #title @50,7
+18	e1 txt "third row, first by order" @15,30
+16	e1 txt d="Remove" #remove_view @50,9
+26	e10 btn "Bubbles; On / Conversations can appear as floating icons" c @50,66
+18	e10 btn "Button gamma 10" c @50,9
+15	e10 btn "Camera" cl @88,91
+18	e10 btn "Contacts" #contacts_tab c @83,92
+17	e10 btn "Go 6" c @94,15
+22	e10 btn "Key 10" #key_10 cl @62,5
+30	e10 btn "Key 10" d="Button number 10" #key_10 cl @62,5
+18	e10 btn "Magnification; Off" c @50,64
+16	e10 btn "Mobile plan" c @50,86
+16	e10 btn "Reset options" c @50,75
+30	e10 btn "Row 10: a button whose label goes on wel" d="More" c @50,19
+34	e10 btn "Row 10: a button whose label goes on well past forty charact" d="More" c @50,19
+26	e10 btn "Sound & vibration; Volume, vibration, Do Not Disturb" c @50,77
+29	e10 btn "Storage; 27% used - 5.82 GB free" c @50,85
+19	e10 btn "Trash; 0 B" c @50,58
+21	e10 btn "Unused apps; 0 unused apps" c @50,73
+29	e10 btn "Wi-Fi MAC address; To view, choose saved network; About emul" c @50,54
+28	e10 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,21
+31	e10 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" c @50,21
+14	e10 btn c @100,110
+15	e10 chk "Videos" ck @66,18
+11	e10 ime @95,50
+23	e10 img "Item 10" #item_10 c @50,16
+36	e10 img "Item 10" d="Description 10 that says more than the t" #item_10 c @50,16
+29	e10 img d="日本語の説明日本語の説明日本語の説明日本語の説明日本語の説明日本語の説明日本語の" c @50,50
+14	e10 list #cities l @50,54
+16	e10 txt "Appearance" #title @51,66
+17	e10 txt "Display brightness" #slider @50,18
+16	e10 txt "Internet" #tile_label @27,9
+28	e10 txt "Paragraph 10: only text on this screen, nothing to press any" @50,13
+25	e10 txt "Remaining battery life is approximate and can change based o" #title @51,75
+51	e10 txt "trial 1: 384 ms trial 2: 292 ms trial 3: 389 ms trial 4: 387" #tvResults @50,64
+19	e10 txt d="Ring volume" #seekbar @57,52
+26	e100 btn "Key 100" #key_100 cl @12,51
+35	e100 btn "Key 100" d="Button number 100" #key_100 cl @12,51
+26	e101 btn "Key 101" #key_101 cl @37,51
+35	e101 btn "Key 101" d="Button number 101" #key_101 cl @37,51
+26	e102 btn "Key 102" #key_102 cl @62,51
+35	e102 btn "Key 102" d="Button number 102" #key_102 cl @62,51
+26	e103 btn "Key 103" #key_103 cl @87,51
+35	e103 btn "Key 103" d="Button number 103" #key_103 cl @87,51
+26	e104 btn "Key 104" #key_104 cl @12,53
+35	e104 btn "Key 104" d="Button number 104" #key_104 cl @12,53
+26	e105 btn "Key 105" #key_105 cl @37,53
+35	e105 btn "Key 105" d="Button number 105" #key_105 cl @37,53
+26	e106 btn "Key 106" #key_106 cl @62,53
+35	e106 btn "Key 106" d="Button number 106" #key_106 cl @62,53
+26	e107 btn "Key 107" #key_107 cl @87,53
+35	e107 btn "Key 107" d="Button number 107" #key_107 cl @87,53
+26	e108 btn "Key 108" #key_108 cl @12,55
+35	e108 btn "Key 108" d="Button number 108" #key_108 cl @12,55
+26	e109 btn "Key 109" #key_109 cl @37,55
+35	e109 btn "Key 109" d="Button number 109" #key_109 cl @37,55
+23	e11 btn "App battery usage; Set battery usage for apps" c @50,81
+19	e11 btn "Button delta 11" c @50,10
+22	e11 btn "Dark theme; Will never turn on automatically" c @50,72
+23	e11 btn "Display; Dark theme, font size, brightness" c @50,87
+21	e11 btn "EXPORT CSV" #btnBenchExport c @17,79
+22	e11 btn "Key 11" #key_11 cl @87,5
+30	e11 btn "Key 11" d="Button number 11" #key_11 cl @87,5
+18	e11 btn "Private DNS; Automatic" c @50,92
+26	e11 btn "Row 11: a button whose label goes on wel" c @50,21
+30	e11 btn "Row 11: a button whose label goes on well past forty charact" c @50,21
+17	e11 btn "Sound & vibration" c @50,92
+21	e11 btn "System; 2.1 GB" c @50,66
+17	e11 btn "Wi-Fi control" c @50,61
+38	e11 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,23
+47	e11 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,23
+14	e11 btn c @100,111
+15	e11 chk "Documents" ck @90,18
+20	e11 edit #a_resource_id_of_exactly ceF @50,55
+23	e11 img "Item 11" #item_11 c @50,17
+36	e11 img "Item 11" d="Description 11 that says more than the t" #item_11 c @50,17
+16	e11 list #qs_pager s @50,41
+21	e11 txt "4:39 AM" #digital_clock @50,20
+16	e11 txt "Bluetooth" #tile_label @76,9
+17	e11 txt "Interaction controls" #title @51,72
+17	e11 txt "Notification volume" #title @57,58
+28	e11 txt "Paragraph 11: only text on this screen, nothing to press any" @50,14
+16	e11 txt "Privacy" #title @51,74
+26	e11 txt "Static text number 7 that just takes up room on the screen" @33,16
+26	e110 btn "Key 110" #key_110 cl @62,55
+35	e110 btn "Key 110" d="Button number 110" #key_110 cl @62,55
+26	e111 btn "Key 111" #key_111 cl @87,55
+35	e111 btn "Key 111" d="Button number 111" #key_111 cl @87,55
+26	e112 btn "Key 112" #key_112 cl @12,57
+35	e112 btn "Key 112" d="Button number 112" #key_112 cl @12,57
+26	e113 btn "Key 113" #key_113 cl @37,57
+35	e113 btn "Key 113" d="Button number 113" #key_113 cl @37,57
+26	e114 btn "Key 114" #key_114 cl @62,57
+35	e114 btn "Key 114" d="Button number 114" #key_114 cl @62,57
+26	e115 btn "Key 115" #key_115 cl @87,57
+35	e115 btn "Key 115" d="Button number 115" #key_115 cl @87,57
+26	e116 btn "Key 116" #key_116 cl @12,59
+35	e116 btn "Key 116" d="Button number 116" #key_116 cl @12,59
+26	e117 btn "Key 117" #key_117 cl @37,59
+35	e117 btn "Key 117" d="Button number 117" #key_117 cl @37,59
+26	e118 btn "Key 118" #key_118 cl @62,59
+35	e118 btn "Key 118" d="Button number 118" #key_118 cl @62,59
+26	e119 btn "Key 119" #key_119 cl @87,59
+35	e119 btn "Key 119" d="Button number 119" #key_119 cl @87,59
+24	e12 btn "Accessibility Menu; Off / Control device via large menu" c @50,78
+26	e12 btn "Battery Saver, Unavailable" d="Battery Saver" l @26,26
+19	e12 btn "Button omega 12" c @50,11
+25	e12 btn "Device & app notifications; Control which apps and devices c" c @50,80
+21	e12 btn "Documents & other; 0 B" c @50,74
+22	e12 btn "Key 12" #key_12 cl @12,7
+30	e12 btn "Key 12" d="Button number 12" #key_12 cl @12,7
+26	e12 btn "Row 12: a button whose label goes on wel" c @50,22
+30	e12 btn "Row 12: a button whose label goes on well past forty charact" c @50,22
+25	e12 btn "Special app access; 0 apps can use unrestricted data" c @50,90
+16	e12 btn "Wallpaper" c @50,93
+17	e12 btn "first row far left" c @2,11
+11	e12 btn c @0,12
+19	e12 edit #a_resource_id_that_is_lo cep @50,60
+17	e12 ime "keyboard" @50,79 w=0
+23	e12 img "Item 12" #item_12 c @50,19
+36	e12 img "Item 12" d="Description 12 that says more than the t" #item_12 c @50,19
+20	e12 sw d="Dark theme" #switchWidget ck @87,72
+19	e12 txt "Files in Downloads" #header_title @44,24
+19	e12 txt "Flashlight, Camera in use" @26,16
+30	e12 txt "MON, DEC 21" d="Monday, December 21" #date @50,29
+28	e12 txt "Paragraph 12: only text on this screen, nothing to press any" @50,15
+26	e12 txt "Static text number 8 that just takes up room on the screen" @37,18
+26	e12 txt "Test button for the safety confirm sheet. It only writes a l" @50,86
+72	e12 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" d="नेटवर्क और इंटरनेट; मोबाइल, वा …" @50,25
+19	e12 txt d="Notification volume" #seekbar @57,62
+26	e120 btn "Key 120" #key_120 cl @12,61
+35	e120 btn "Key 120" d="Button number 120" #key_120 cl @12,61
+26	e121 btn "Key 121" #key_121 cl @37,61
+35	e121 btn "Key 121" d="Button number 121" #key_121 cl @37,61
+26	e122 btn "Key 122" #key_122 cl @62,61
+35	e122 btn "Key 122" d="Button number 122" #key_122 cl @62,61
+26	e123 btn "Key 123" #key_123 cl @87,61
+35	e123 btn "Key 123" d="Button number 123" #key_123 cl @87,61
+26	e124 btn "Key 124" #key_124 cl @12,63
+35	e124 btn "Key 124" d="Button number 124" #key_124 cl @12,63
+26	e125 btn "Key 125" #key_125 cl @37,63
+35	e125 btn "Key 125" d="Button number 125" #key_125 cl @37,63
+26	e126 btn "Key 126" #key_126 cl @62,63
+35	e126 btn "Key 126" d="Button number 126" #key_126 cl @62,63
+26	e127 btn "Key 127" #key_127 cl @87,63
+35	e127 btn "Key 127" d="Button number 127" #key_127 cl @87,63
+26	e128 btn "Key 128" #key_128 cl @12,65
+35	e128 btn "Key 128" d="Button number 128" #key_128 cl @12,65
+26	e129 btn "Key 129" #key_129 cl @37,65
+35	e129 btn "Key 129" d="Button number 129" #key_129 cl @37,65
+19	e13 btn "Button sigma 13" c @50,12
+18	e13 btn "Display size and text" c @50,79
+19	e13 btn "Games; 0 B" c @50,82
+22	e13 btn "Key 13" #key_13 cl @37,7
+30	e13 btn "Key 13" d="Button number 13" #key_13 cl @37,7
+23	e13 btn "Notifications on lock screen; Hide silent conversations and" c @50,89
+26	e13 btn "Row 13: a button whose label goes on wel" c @50,24
+30	e13 btn "Row 13: a button whose label goes on well past forty charact" c @50,24
+23	e13 btn "Screen Cast, Off" d="Screen Cast" c @73,26
+18	e13 btn "Send" #btnSend c @15,90
+16	e13 btn "Timing controls" c @50,86
+31	e13 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,27
+36	e13 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,27
+11	e13 btn c @1,14
+18	e13 btn d="Cities" #fab c @50,85
+21	e13 btn d="List view" #sub_menu_list c @88,24
+28	e13 chk "Ünïcödé — “quotes” ‘single’ …" ckK @50,65
+23	e13 img "Item 13" #item_13 c @50,20
+36	e13 img "Item 13" d="Description 13 that says more than the t" #item_13 c @50,20
+27	e13 sw "Do Not Disturb, Off" d="Do Not Disturb." clk @73,16
+17	e13 txt "Alarm volume" #title @57,68
+28	e13 txt "Paragraph 13: only text on this screen, nothing to press any" @50,16
+26	e13 txt "Static text number 9 that just takes up room on the screen" @41,19
+26	e130 btn "Key 130" #key_130 cl @62,65
+35	e130 btn "Key 130" d="Button number 130" #key_130 cl @62,65
+26	e131 btn "Key 131" #key_131 cl @87,65
+35	e131 btn "Key 131" d="Button number 131" #key_131 cl @87,65
+26	e132 btn "Key 132" #key_132 cl @12,67
+35	e132 btn "Key 132" d="Button number 132" #key_132 cl @12,67
+26	e133 btn "Key 133" #key_133 cl @37,67
+35	e133 btn "Key 133" d="Button number 133" #key_133 cl @37,67
+26	e134 btn "Key 134" #key_134 cl @62,67
+35	e134 btn "Key 134" d="Button number 134" #key_134 cl @62,67
+26	e135 btn "Key 135" #key_135 cl @87,67
+35	e135 btn "Key 135" d="Button number 135" #key_135 cl @87,67
+26	e136 btn "Key 136" #key_136 cl @12,69
+35	e136 btn "Key 136" d="Button number 136" #key_136 cl @12,69
+26	e137 btn "Key 137" #key_137 cl @37,69
+35	e137 btn "Key 137" d="Button number 137" #key_137 cl @37,69
+26	e138 btn "Key 138" #key_138 cl @62,69
+35	e138 btn "Key 138" d="Button number 138" #key_138 cl @62,69
+26	e139 btn "Key 139" #key_139 cl @87,69
+35	e139 btn "Key 139" d="Button number 139" #key_139 cl @87,69
+20	e14 btn "Apps; 45 MB" c @50,90
+19	e14 btn "Button theta 14" c @50,13
+22	e14 btn "Key 14" #key_14 cl @62,7
+30	e14 btn "Key 14" d="Button number 14" #key_14 cl @62,7
+52	e14 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,29
+64	e14 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" c @50,29
+26	e14 btn "Row 14: a button whose label goes on wel" c @50,26
+30	e14 btn "Row 14: a button whose label goes on well past forty charact" c @50,26
+16	e14 btn "System controls" c @50,92
+11	e14 btn c @1,15
+23	e14 img "Item 14" #item_14 c @50,22
+36	e14 img "Item 14" d="Description 14 that says more than the t" #item_14 c @50,22
+23	e14 sw "A/B </script> & <b>" ckx @50,70
+19	e14 txt "Battery Saver" #tile_label @29,25
+21	e14 txt "Clock notifications are blocked" #snackbar_text @40,92
+16	e14 txt "Color" #title @51,86
+18	e14 txt "Flashlight" #tile_label @29,16
+17	e14 txt "No items" #message @50,62
+28	e14 txt "Paragraph 14: only text on this screen, nothing to press any" @50,17
+27	e14 txt "Static text number 10 that just takes up room on the screen" @44,21
+19	e14 txt d="Alarm volume" #seekbar @57,72
+26	e140 btn "Key 140" #key_140 cl @12,71
+35	e140 btn "Key 140" d="Button number 140" #key_140 cl @12,71
+26	e141 btn "Key 141" #key_141 cl @37,71
+35	e141 btn "Key 141" d="Button number 141" #key_141 cl @37,71
+26	e142 btn "Key 142" #key_142 cl @62,71
+35	e142 btn "Key 142" d="Button number 142" #key_142 cl @62,71
+26	e143 btn "Key 143" #key_143 cl @87,71
+35	e143 btn "Key 143" d="Button number 143" #key_143 cl @87,71
+26	e144 btn "Key 144" #key_144 cl @12,73
+35	e144 btn "Key 144" d="Button number 144" #key_144 cl @12,73
+26	e145 btn "Key 145" #key_145 cl @37,73
+35	e145 btn "Key 145" d="Button number 145" #key_145 cl @37,73
+26	e146 btn "Key 146" #key_146 cl @62,73
+35	e146 btn "Key 146" d="Button number 146" #key_146 cl @62,73
+26	e147 btn "Key 147" #key_147 cl @87,73
+35	e147 btn "Key 147" d="Button number 147" #key_147 cl @87,73
+26	e148 btn "Key 148" #key_148 cl @12,75
+35	e148 btn "Key 148" d="Button number 148" #key_148 cl @12,75
+26	e149 btn "Key 149" #key_149 cl @37,75
+35	e149 btn "Key 149" d="Button number 149" #key_149 cl @37,75
+19	e15 btn "Button kappa 15" c @50,14
+19	e15 btn "CHANGE" #snackbar_action c @87,92
+15	e15 btn "Colors" c @50,91
+20	e15 btn "Do Not Disturb; Off" c @50,79
+22	e15 btn "Key 15" #key_15 cl @87,7
+30	e15 btn "Key 15" d="Button number 15" #key_15 cl @87,7
+30	e15 btn "Row 15: a button whose label goes on wel" d="More" c @50,28
+34	e15 btn "Row 15: a button whose label goes on well past forty charact" d="More" c @50,28
+11	e15 btn c @2,17
+12	e15 btn c @50,94
+23	e15 img "Item 15" #item_15 c @50,23
+36	e15 img "Item 15" d="Description 15 that says more than the t" #item_15 c @50,23
+20	e15 txt "Do Not Disturb" #tile_label @76,16
+28	e15 txt "Paragraph 15: only text on this screen, nothing to press any" @50,19
+18	e15 txt "Screen Cast" #tile_label @74,25
+27	e15 txt "Static text number 11 that just takes up room on the screen" @48,22
+22	e15 txt "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀" @50,75
+34	e15 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,31
+26	e150 btn "Key 150" #key_150 cl @62,75
+35	e150 btn "Key 150" d="Button number 150" #key_150 cl @62,75
+26	e151 btn "Key 151" #key_151 cl @87,75
+35	e151 btn "Key 151" d="Button number 151" #key_151 cl @87,75
+26	e152 btn "Key 152" #key_152 cl @12,77
+35	e152 btn "Key 152" d="Button number 152" #key_152 cl @12,77
+26	e153 btn "Key 153" #key_153 cl @37,77
+35	e153 btn "Key 153" d="Button number 153" #key_153 cl @37,77
+26	e154 btn "Key 154" #key_154 cl @62,77
+35	e154 btn "Key 154" d="Button number 154" #key_154 cl @62,77
+26	e155 btn "Key 155" #key_155 cl @87,77
+35	e155 btn "Key 155" d="Button number 155" #key_155 cl @87,77
+26	e156 btn "Key 156" #key_156 cl @12,79
+35	e156 btn "Key 156" d="Button number 156" #key_156 cl @12,79
+26	e157 btn "Key 157" #key_157 cl @37,79
+35	e157 btn "Key 157" d="Button number 157" #key_157 cl @37,79
+26	e158 btn "Key 158" #key_158 cl @62,79
+35	e158 btn "Key 158" d="Button number 158" #key_158 cl @62,79
+26	e159 btn "Key 159" #key_159 cl @87,79
+35	e159 btn "Key 159" d="Button number 159" #key_159 cl @87,79
+19	e16 btn "Button alpha 16" c @50,15
+22	e16 btn "Key 16" #key_16 cl @12,9
+30	e16 btn "Key 16" d="Button number 16" #key_16 cl @12,9
+22	e16 btn "Phone ringtone; Flutey Phone" c @50,88
+26	e16 btn "Row 16: a button whose label goes on wel" c @50,30
+30	e16 btn "Row 16: a button whose label goes on well past forty charact" c @50,30
+19	e16 btn "Silent" #header_label c @12,26
+28	e16 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,33
+43	e16 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,33
+46	e16 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,33
+11	e16 btn c @0,40
+23	e16 img "Item 16" #item_16 c @50,25
+36	e16 img "Item 16" d="Description 16 that says more than the t" #item_16 c @50,25
+28	e16 txt "Paragraph 16: only text on this screen, nothing to press any" @50,20
+27	e16 txt "Static text number 12 that just takes up room on the screen" @52,24
+17	e16 txt "Unavailable" #app_label @29,27
+58	e16 txt d="family 👨‍👩‍👧‍👦 family 👨‍👩‍👧‍👦 family 👨‍👩" @50,80
+26	e160 btn "Key 160" #key_160 cl @12,81
+35	e160 btn "Key 160" d="Button number 160" #key_160 cl @12,81
+26	e161 btn "Key 161" #key_161 cl @37,81
+35	e161 btn "Key 161" d="Button number 161" #key_161 cl @37,81
+26	e162 btn "Key 162" #key_162 cl @62,81
+35	e162 btn "Key 162" d="Button number 162" #key_162 cl @62,81
+26	e163 btn "Key 163" #key_163 cl @87,81
+35	e163 btn "Key 163" d="Button number 163" #key_163 cl @87,81
+26	e164 btn "Key 164" #key_164 cl @12,83
+35	e164 btn "Key 164" d="Button number 164" #key_164 cl @12,83
+26	e165 btn "Key 165" #key_165 cl @37,83
+35	e165 btn "Key 165" d="Button number 165" #key_165 cl @37,83
+26	e166 btn "Key 166" #key_166 cl @62,83
+35	e166 btn "Key 166" d="Button number 166" #key_166 cl @62,83
+26	e167 btn "Key 167" #key_167 cl @87,83
+35	e167 btn "Key 167" d="Button number 167" #key_167 cl @87,83
+26	e168 btn "Key 168" #key_168 cl @12,85
+35	e168 btn "Key 168" d="Button number 168" #key_168 cl @12,85
+26	e169 btn "Key 169" #key_169 cl @37,85
+35	e169 btn "Key 169" d="Button number 169" #key_169 cl @37,85
+21	e17 btn "Android System" #expandableNotificationRo l @50,35
+19	e17 btn "Button beta 17" c @50,16
+18	e17 btn "Go 12" c @94,24
+22	e17 btn "Key 17" #key_17 cl @37,9
+30	e17 btn "Key 17" d="Button number 17" #key_17 cl @37,9
+15	e17 btn "Media" c @50,93
+26	e17 btn "Row 17: a button whose label goes on wel" c @50,31
+30	e17 btn "Row 17: a button whose label goes on well past forty charact" c @50,31
+38	e17 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,35
+47	e17 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,35
+12	e17 btn c @-2,42
+23	e17 img "Item 17" #item_17 c @50,26
+36	e17 img "Item 17" d="Description 17 that says more than the t" #item_17 c @50,26
+17	e17 txt "Off" #app_label @74,27
+28	e17 txt "Paragraph 17: only text on this screen, nothing to press any" @50,21
+26	e170 btn "Key 170" #key_170 cl @62,85
+35	e170 btn "Key 170" d="Button number 170" #key_170 cl @62,85
+26	e171 btn "Key 171" #key_171 cl @87,85
+35	e171 btn "Key 171" d="Button number 171" #key_171 cl @87,85
+26	e172 btn "Key 172" #key_172 cl @12,87
+35	e172 btn "Key 172" d="Button number 172" #key_172 cl @12,87
+26	e173 btn "Key 173" #key_173 cl @37,87
+35	e173 btn "Key 173" d="Button number 173" #key_173 cl @37,87
+26	e174 btn "Key 174" #key_174 cl @62,87
+35	e174 btn "Key 174" d="Button number 174" #key_174 cl @62,87
+26	e175 btn "Key 175" #key_175 cl @87,87
+35	e175 btn "Key 175" d="Button number 175" #key_175 cl @87,87
+26	e176 btn "Key 176" #key_176 cl @12,89
+35	e176 btn "Key 176" d="Button number 176" #key_176 cl @12,89
+26	e177 btn "Key 177" #key_177 cl @37,89
+35	e177 btn "Key 177" d="Button number 177" #key_177 cl @37,89
+26	e178 btn "Key 178" #key_178 cl @62,89
+35	e178 btn "Key 178" d="Button number 178" #key_178 cl @62,89
+26	e179 btn "Key 179" #key_179 cl @87,89
+35	e179 btn "Key 179" d="Button number 179" #key_179 cl @87,89
+19	e18 btn "Button gamma 18" c @50,17
+22	e18 btn "Key 18" #key_18 cl @62,9
+30	e18 btn "Key 18" d="Button number 18" #key_18 cl @62,9
+26	e18 btn "Row 18: a button whose label goes on wel" c @50,33
+30	e18 btn "Row 18: a button whose label goes on well past forty charact" c @50,33
+16	e18 btn #alternate_expand_target c @10,32
+13	e18 btn c @102,76
+23	e18 img "Item 18" #item_18 c @50,28
+36	e18 img "Item 18" d="Description 18 that says more than the t" #item_18 c @50,28
+18	e18 sw "Screen record, Start" ck @26,36
+28	e18 txt "Paragraph 18: only text on this screen, nothing to press any" @50,22
+27	e18 txt "Static text number 13 that just takes up room on the screen" @56,25
+51	e18 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" @50,37
+26	e180 btn "Key 180" #key_180 cl @12,91
+35	e180 btn "Key 180" d="Button number 180" #key_180 cl @12,91
+19	e19 btn "Button delta 19" c @50,18
+22	e19 btn "Key 19" #key_19 cl @87,9
+30	e19 btn "Key 19" d="Button number 19" #key_19 cl @87,9
+26	e19 btn "Row 19: a button whose label goes on wel" c @50,35
+30	e19 btn "Row 19: a button whose label goes on well past forty charact" c @50,35
+31	e19 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,39
+36	e19 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,39
+19	e19 btn d="Expand" #expand_button c @88,32
+23	e19 img "Item 19" #item_19 c @50,29
+36	e19 img "Item 19" d="Description 19 that says more than the t" #item_19 c @50,29
+24	e19 sw "Mic access, Available" d="Mic access" clkK @73,36
+28	e19 txt "Paragraph 19: only text on this screen, nothing to press any" @50,23
+27	e19 txt "Static text number 14 that just takes up room on the screen" @59,27
+23	e19 txt "Static text number 14 that just takes up" @59,27
+26	e2 btn "4:38" d="4:38 AM" #clock c @14,7
+25	e2 btn "4:38" d="4:38 AM" #clock c @9,3
+16	e2 btn "B" c @30,5 w=2
+16	e2 btn "Button gamma 2" c @50,2
+19	e2 btn "Key 2" #key_2 cl @62,1
+26	e2 btn "Key 2" d="Button number 2" #key_2 cl @62,1
+50	e2 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,5
+62	e2 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" c @50,5
+27	e2 btn "Row 2: a button whose label goes on well past forty characte" c @50,4
+23	e2 btn "Row 2: a button whose label goes on well" c @50,4
+18	e2 btn "Search contacts" #search_view_container c @50,9
+19	e2 btn "Search settings" #search_action_bar c @50,10
+9	e2 btn c @0,2
+19	e2 btn d="Clear query" #search_close_btn c @80,9
+14	e2 btn d="Show roots" c @7,8
+17	e2 btn d="Today" #action_today c @93,8
+19	e2 edit "about:blank" #url_field cle @36,11
+13	e2 ime "keyboard" @50,79
+19	e2 img "Item 2" #item_2 c @50,4
+31	e2 img "Item 2" d="Description 2 that says more than the te" #item_2 c @50,4
+14	e2 list #action_bar_spinner cls @28,8
+11	e2 other s @50,31
+26	e2 txt "Paragraph 2: only text on this screen, nothing to press anyw" @50,3
+20	e2 txt "REACTION_MS=396" #r @50,8
+16	e2 txt "Settings" #homepage_title @22,19
+19	e2 txt "Static text number 0 that just takes up " @8,6
+23	e2 txt "Static text number 0 that just takes up room on the screen" @8,6
+27	e2 txt "This app was built for an older version of Android. It might" #message @50,50
+15	e2 txt "Title" @50,5 w=0
+22	e2 txt "line one\nline two\ttabbed\rreturn" @50,10
+13	e2 txt "second row" @2,21
+10	e2 txt @15,50
+19	e2 txt d="Accessibility" #collapsing_toolbar @50,12
+19	e2 txt d="Apps" #collapsing_toolbar @50,12
+19	e2 txt d="Battery" #collapsing_toolbar @50,12
+13	e2 txt d="Clock" @34,9
+19	e2 txt d="Display" #collapsing_toolbar @50,12
+14	e2 txt d="Home" @50,50
+21	e2 txt d="Network & internet" #collapsing_toolbar @50,12
+19	e2 txt d="Notifications" #collapsing_toolbar @50,12
+21	e2 txt d="Sound & vibration" #collapsing_toolbar @50,12
+19	e2 txt d="Storage" #collapsing_toolbar @50,12
+19	e2 txt d="System" #collapsing_toolbar @50,12
+19	e20 btn "Button omega 20" c @50,18
+23	e20 btn "Key 20" #key_20 cl @12,11
+31	e20 btn "Key 20" d="Button number 20" #key_20 cl @12,11
+52	e20 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,41
+84	e20 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,41
+96	e20 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,41
+30	e20 btn "Row 20: a button whose label goes on wel" d="More" c @50,37
+34	e20 btn "Row 20: a button whose label goes on well past forty charact" d="More" c @50,37
+23	e20 img "Item 20" #item_20 c @50,31
+36	e20 img "Item 20" d="Description 20 that says more than the t" #item_20 c @50,31
+18	e20 txt "2" #expand_button_number @85,32
+28	e20 txt "Paragraph 20: only text on this screen, nothing to press any" @50,25
+18	e20 txt "Screen record" #tile_label @27,35
+27	e20 txt "Static text number 15 that just takes up room on the screen" @63,28
+23	e20 txt "Static text number 15 that just takes up" @63,28
+19	e21 btn "Button sigma 21" c @50,19
+23	e21 btn "Key 21" #key_21 cl @37,11
+31	e21 btn "Key 21" d="Button number 21" #key_21 cl @37,11
+26	e21 btn "Row 21: a button whose label goes on wel" c @50,39
+30	e21 btn "Row 21: a button whose label goes on well past forty charact" c @50,39
+29	e21 btn "Serial console enabled; Performance is impacted. To disable," #expandableNotificationRo l @50,35
+23	e21 img "Item 21" #item_21 c @50,32
+36	e21 img "Item 21" d="Description 21 that says more than the t" #item_21 c @50,32
+18	e21 txt "Mic access" #tile_label @76,35
+28	e21 txt "Paragraph 21: only text on this screen, nothing to press any" @50,26
+27	e21 txt "Static text number 16 that just takes up room on the screen" @67,30
+23	e21 txt "Static text number 16 that just takes up" @67,30
+34	e21 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,43
+31	e22 btn "AT Translated Set 2 keyboard configured; Keyboard layout set" #expandableNotificationRo l @50,38
+19	e22 btn "Button theta 22" c @50,20
+23	e22 btn "Key 22" #key_22 cl @62,11
+31	e22 btn "Key 22" d="Button number 22" #key_22 cl @62,11
+26	e22 btn "Row 22: a button whose label goes on wel" c @50,40
+30	e22 btn "Row 22: a button whose label goes on well past forty charact" c @50,40
+28	e22 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,45
+31	e22 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" c @50,45
+23	e22 img "Item 22" #item_22 c @50,34
+36	e22 img "Item 22" d="Description 22 that says more than the t" #item_22 c @50,34
+28	e22 txt "Paragraph 22: only text on this screen, nothing to press any" @50,27
+17	e22 txt "Start" #app_label @27,37
+27	e22 txt "Static text number 17 that just takes up room on the screen" @70,31
+23	e22 txt "Static text number 17 that just takes up" @70,31
+19	e23 btn "Button kappa 23" c @50,21
+23	e23 btn "Key 23" #key_23 cl @87,11
+31	e23 btn "Key 23" d="Button number 23" #key_23 cl @87,11
+18	e23 btn "Manage" #manage_text c @19,45
+26	e23 btn "Row 23: a button whose label goes on wel" c @50,42
+30	e23 btn "Row 23: a button whose label goes on well past forty charact" c @50,42
+38	e23 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,47
+47	e23 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,47
+23	e23 img "Item 23" #item_23 c @50,35
+36	e23 img "Item 23" d="Description 23 that says more than the t" #item_23 c @50,35
+17	e23 txt "Available" #app_label @76,37
+28	e23 txt "Paragraph 23: only text on this screen, nothing to press any" @50,28
+27	e23 txt "Static text number 18 that just takes up room on the screen" @74,33
+23	e23 txt "Static text number 18 that just takes up" @74,33
+19	e24 btn "Button alpha 24" c @50,22
+18	e24 btn "Go 18" c @94,33
+23	e24 btn "Key 24" #key_24 cl @12,13
+31	e24 btn "Key 24" d="Button number 24" #key_24 cl @12,13
+26	e24 btn "Row 24: a button whose label goes on wel" c @50,44
+30	e24 btn "Row 24: a button whose label goes on well past forty charact" c @50,44
+23	e24 img "Item 24" #item_24 c @50,37
+36	e24 img "Item 24" d="Description 24 that says more than the t" #item_24 c @50,37
+24	e24 sw "Camera access, Available" d="Camera access" clkK @26,46
+28	e24 txt "Paragraph 24: only text on this screen, nothing to press any" @50,29
+72	e24 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" d="नेटवर्क और इंटरनेट; मोबाइल, वा …" @50,49
+19	e25 btn "Button beta 25" c @50,23
+30	e25 btn "Dump SysUI Heap, rss: 253M / 0B" cl @73,46
+23	e25 btn "Key 25" #key_25 cl @37,13
+31	e25 btn "Key 25" d="Button number 25" #key_25 cl @37,13
+30	e25 btn "Row 25: a button whose label goes on wel" d="More" c @50,46
+34	e25 btn "Row 25: a button whose label goes on well past forty charact" d="More" c @50,46
+31	e25 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,51
+36	e25 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,51
+23	e25 img "Item 25" #item_25 c @50,38
+36	e25 img "Item 25" d="Description 25 that says more than the t" #item_25 c @50,38
+28	e25 txt "Paragraph 25: only text on this screen, nothing to press any" @50,31
+27	e25 txt "Static text number 19 that just takes up room on the screen" @78,34
+23	e25 txt "Static text number 19 that just takes up" @78,34
+19	e26 btn "Button gamma 26" c @50,24
+23	e26 btn "Key 26" #key_26 cl @62,13
+31	e26 btn "Key 26" d="Button number 26" #key_26 cl @62,13
+52	e26 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,53
+64	e26 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" c @50,53
+26	e26 btn "Row 26: a button whose label goes on wel" c @50,48
+30	e26 btn "Row 26: a button whose label goes on well past forty charact" c @50,48
+23	e26 img "Item 26" #item_26 c @50,40
+36	e26 img "Item 26" d="Description 26 that says more than the t" #item_26 c @50,40
+18	e26 txt "Camera access" #tile_label @29,44
+28	e26 txt "Paragraph 26: only text on this screen, nothing to press any" @50,32
+27	e26 txt "Static text number 20 that just takes up room on the screen" @82,36
+23	e26 txt "Static text number 20 that just takes up" @82,36
+19	e27 btn "Button delta 27" c @50,25
+23	e27 btn "Key 27" #key_27 cl @87,13
+31	e27 btn "Key 27" d="Button number 27" #key_27 cl @87,13
+26	e27 btn "Row 27: a button whose label goes on wel" c @50,49
+30	e27 btn "Row 27: a button whose label goes on well past forty charact" c @50,49
+23	e27 img "Item 27" #item_27 c @50,41
+36	e27 img "Item 27" d="Description 27 that says more than the t" #item_27 c @50,41
+20	e27 txt "Dump SysUI Heap" #tile_label @74,44
+28	e27 txt "Paragraph 27: only text on this screen, nothing to press any" @50,33
+27	e27 txt "Static text number 21 that just takes up room on the screen" @85,37
+23	e27 txt "Static text number 21 that just takes up" @85,37
+34	e27 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,55
+19	e28 btn "Button omega 28" c @50,26
+23	e28 btn "Key 28" #key_28 cl @12,15
+31	e28 btn "Key 28" d="Button number 28" #key_28 cl @12,15
+26	e28 btn "Row 28: a button whose label goes on wel" c @50,51
+30	e28 btn "Row 28: a button whose label goes on well past forty charact" c @50,51
+28	e28 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,57
+43	e28 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,57
+46	e28 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,57
+23	e28 img "Item 28" #item_28 c @50,43
+36	e28 img "Item 28" d="Description 28 that says more than the t" #item_28 c @50,43
+17	e28 txt "Available" #app_label @29,47
+28	e28 txt "Paragraph 28: only text on this screen, nothing to press any" @50,34
+26	e28 txt "Static text number 22 that just takes up room on the screen" @9,39
+19	e29 btn "Button sigma 29" c @50,26
+23	e29 btn "Key 29" #key_29 cl @37,15
+31	e29 btn "Key 29" d="Button number 29" #key_29 cl @37,15
+26	e29 btn "Row 29: a button whose label goes on wel" c @50,53
+30	e29 btn "Row 29: a button whose label goes on well past forty charact" c @50,53
+38	e29 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,59
+47	e29 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,59
+23	e29 img "Item 29" #item_29 c @50,44
+36	e29 img "Item 29" d="Description 29 that says more than the t" #item_29 c @50,44
+28	e29 txt "Paragraph 29: only text on this screen, nothing to press any" @50,35
+27	e29 txt "Static text number 23 that just takes up room on the screen" @13,40
+27	e29 txt "rss: 253M / 0B" #app_label @74,47
+16	e3 btn "Button delta 3" c @50,3
+16	e3 btn "C" c @50,5 w=2
+15	e3 btn "Go 0" c @94,6
+19	e3 btn "Key 3" #key_3 cl @87,1
+26	e3 btn "Key 3" d="Button number 3" #key_3 cl @87,1
+17	e3 btn "OK" #button1 c @83,58
+14	e3 btn "One" c @50,40
+27	e3 btn "Row 3: a button whose label goes on well past forty characte" c @50,6
+23	e3 btn "Row 3: a button whose label goes on well" c @50,6
+19	e3 btn "Search settings" #search_action_bar c @50,27
+17	e3 btn "T-Mobile" #carrier1 c @89,8
+16	e3 btn "first row left" c @15,11
+9	e3 btn c @2,4
+16	e3 btn d="Load URL" c @79,11
+15	e3 btn d="More options" cl @93,9
+14	e3 btn d="Navigate up" c @7,8
+18	e3 btn d="Search" #option_menu_search c @82,8
+20	e3 btn d="Start voice search" #voice_search_button c @81,9
+19	e3 btn d="Switch to Camera" #action_camera c @80,8
+14	e3 btn d="Timer" c @56,9
+19	e3 img "Item 3" #item_3 c @50,5
+31	e3 img "Item 3" d="Description 3 that says more than the te" #item_3 c @50,5
+14	e3 img #retryButton c @50,31
+11	e3 img cl @25,50
+17	e3 list #main_content_scrollable_ s @50,55
+21	e3 txt "December 2026" #top_button_date @23,8
+14	e3 txt "Latency benchmark" @26,8
+19	e3 txt "Mon, Dec 21" #date @30,3
+26	e3 txt "Paragraph 3: only text on this screen, nothing to press anyw" @50,4
+39	e3 txt "bell\u0007 nul\u0001 del sep  back\b feed\f esc\u001b" @50,15
+32	e3 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,7
+18	e3 txt d="Search" #qsb_widget @50,14
+19	e30 btn "Button theta 30" c @50,27
+23	e30 btn "Key 30" #key_30 cl @62,15
+31	e30 btn "Key 30" d="Button number 30" #key_30 cl @62,15
+30	e30 btn "Row 30: a button whose label goes on wel" d="More" c @50,55
+34	e30 btn "Row 30: a button whose label goes on well past forty charact" d="More" c @50,55
+26	e30 btn "Security & privacy, Check status" d="Security & privacy" cl @26,55
+23	e30 img "Item 30" #item_30 c @50,46
+36	e30 img "Item 30" d="Description 30 that says more than the t" #item_30 c @50,46
+28	e30 txt "Paragraph 30: only text on this screen, nothing to press any" @50,37
+27	e30 txt "Static text number 24 that just takes up room on the screen" @16,42
+51	e30 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" @50,61
+19	e31 btn "Button kappa 31" c @50,28
+18	e31 btn "Go 24" c @94,42
+23	e31 btn "Key 31" #key_31 cl @87,15
+31	e31 btn "Key 31" d="Button number 31" #key_31 cl @87,15
+26	e31 btn "Row 31: a button whose label goes on wel" c @50,57
+30	e31 btn "Row 31: a button whose label goes on well past forty charact" c @50,57
+31	e31 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,63
+36	e31 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,63
+23	e31 img "Item 31" #item_31 c @50,47
+36	e31 img "Item 31" d="Description 31 that says more than the t" #item_31 c @50,47
+28	e31 txt "Paragraph 31: only text on this screen, nothing to press any" @50,38
+19	e31 txt "Security & privacy" #tile_label @27,54
+19	e32 btn "Button alpha 32" c @50,29
+23	e32 btn "Key 32" #key_32 cl @12,17
+31	e32 btn "Key 32" d="Button number 32" #key_32 cl @12,17
+52	e32 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,65
+84	e32 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,65
+96	e32 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,65
+26	e32 btn "Row 32: a button whose label goes on wel" c @50,58
+30	e32 btn "Row 32: a button whose label goes on well past forty charact" c @50,58
+23	e32 img "Item 32" #item_32 c @50,49
+36	e32 img "Item 32" d="Description 32 that says more than the t" #item_32 c @50,49
+18	e32 txt "Check status" #app_label @27,56
+28	e32 txt "Paragraph 32: only text on this screen, nothing to press any" @50,39
+27	e32 txt "Static text number 25 that just takes up room on the screen" @20,43
+19	e33 btn "Button beta 33" c @50,30
+23	e33 btn "Key 33" #key_33 cl @37,17
+31	e33 btn "Key 33" d="Button number 33" #key_33 cl @37,17
+26	e33 btn "Row 33: a button whose label goes on wel" c @50,60
+30	e33 btn "Row 33: a button whose label goes on well past forty charact" c @50,60
+21	e33 btn d="Edit order of settings." #edit c @90,62
+23	e33 img "Item 33" #item_33 c @50,50
+36	e33 img "Item 33" d="Description 33 that says more than the t" #item_33 c @50,50
+28	e33 txt "Paragraph 33: only text on this screen, nothing to press any" @50,40
+27	e33 txt "Static text number 26 that just takes up room on the screen" @24,45
+34	e33 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,67
+19	e34 btn "Button gamma 34" c @50,31
+23	e34 btn "Key 34" #key_34 cl @62,17
+31	e34 btn "Key 34" d="Button number 34" #key_34 cl @62,17
+26	e34 btn "Row 34: a button whose label goes on wel" c @50,62
+30	e34 btn "Row 34: a button whose label goes on well past forty charact" c @50,62
+28	e34 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,69
+31	e34 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" c @50,69
+23	e34 img "Item 34" #item_34 c @50,52
+36	e34 img "Item 34" d="Description 34 that says more than the t" #item_34 c @50,52
+28	e34 txt "Paragraph 34: only text on this screen, nothing to press any" @50,41
+27	e34 txt "Static text number 27 that just takes up room on the screen" @27,46
+24	e34 txt d="Page 2 of 2" #footer_page_indicator @50,62
+19	e35 btn "Button delta 35" c @50,32
+23	e35 btn "Key 35" #key_35 cl @87,17
+31	e35 btn "Key 35" d="Button number 35" #key_35 cl @87,17
+21	e35 btn "Open settings." #settings_button_containe c @80,92
+38	e35 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,71
+47	e35 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,71
+23	e35 img "Item 35" #item_35 c @50,53
+36	e35 img "Item 35" d="Description 35 that says more than the t" #item_35 c @50,53
+28	e35 txt "Paragraph 35: only text on this screen, nothing to press any" @50,43
+27	e35 txt "Static text number 28 that just takes up room on the screen" @31,48
+19	e36 btn "Button omega 36" c @50,33
+23	e36 btn "Key 36" #key_36 cl @12,19
+31	e36 btn "Key 36" d="Button number 36" #key_36 cl @12,19
+19	e36 btn "Power menu" #pm_lite c @91,92
+23	e36 img "Item 36" #item_36 c @50,55
+36	e36 img "Item 36" d="Description 36 that says more than the t" #item_36 c @50,55
+28	e36 txt "Paragraph 36: only text on this screen, nothing to press any" @50,44
+27	e36 txt "Static text number 29 that just takes up room on the screen" @35,49
+72	e36 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" d="नेटवर्क और इंटरनेट; मोबाइल, वा …" @50,73
+19	e37 btn "Button sigma 37" c @50,34
+23	e37 btn "Key 37" #key_37 cl @37,19
+31	e37 btn "Key 37" d="Button number 37" #key_37 cl @37,19
+31	e37 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,75
+36	e37 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,75
+23	e37 img "Item 37" #item_37 c @50,56
+36	e37 img "Item 37" d="Description 37 that says more than the t" #item_37 c @50,56
+28	e37 txt "Paragraph 37: only text on this screen, nothing to press any" @50,45
+27	e37 txt "Static text number 30 that just takes up room on the screen" @38,51
+19	e38 btn "Button theta 38" c @50,35
+18	e38 btn "Go 30" c @94,51
+23	e38 btn "Key 38" #key_38 cl @62,19
+31	e38 btn "Key 38" d="Button number 38" #key_38 cl @62,19
+52	e38 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,77
+64	e38 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" c @50,77
+23	e38 img "Item 38" #item_38 c @50,58
+36	e38 img "Item 38" d="Description 38 that says more than the t" #item_38 c @50,58
+28	e38 txt "Paragraph 38: only text on this screen, nothing to press any" @50,46
+19	e39 btn "Button kappa 39" c @50,36
+23	e39 btn "Key 39" #key_39 cl @87,19
+31	e39 btn "Key 39" d="Button number 39" #key_39 cl @87,19
+23	e39 img "Item 39" #item_39 c @50,59
+36	e39 img "Item 39" d="Description 39 that says more than the t" #item_39 c @50,59
+28	e39 txt "Paragraph 39: only text on this screen, nothing to press any" @50,47
+27	e39 txt "Static text number 31 that just takes up room on the screen" @42,52
+34	e39 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,79
+16	e4 btn "Button omega 4" c @50,4
+13	e4 btn "D" c @70,5
+17	e4 btn "Internet; AndroidWifi" c @50,29
+19	e4 btn "Key 4" #key_4 cl @12,3
+26	e4 btn "Key 4" d="Button number 4" #key_4 cl @12,3
+22	e4 btn "Languages; System languages, app languages, speech" c @50,29
+24	e4 btn "Network & internet; Mobile, Wi‑Fi, hotspot" c @50,19
+27	e4 btn "Row 4: a button whose label goes on well past forty characte" c @50,8
+23	e4 btn "Row 4: a button whose label goes on well" c @50,8
+14	e4 btn "Two" c @50,50
+26	e4 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,9
+41	e4 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,9
+44	e4 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,9
+73	e4 btn "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀" c @50,20
+14	e4 btn #search_icon c @10,14
+9	e4 btn c @2,6
+16	e4 btn d="About WebView" c @93,11
+20	e4 btn d="More options" #main_options_menu_button cl @92,9
+15	e4 btn d="More options" cl @93,8
+15	e4 btn d="More options" cl @94,8
+15	e4 btn d="Stopwatch" c @79,9
+18	e4 edit "wifi" #search_src_text cleF @46,9
+12	e4 edit ceF @35,50
+19	e4 img "Item 4" #item_4 c @50,7
+31	e4 img "Item 4" d="Description 4 that says more than the te" #item_4 c @50,7
+17	e4 list #main_content_scrollable_ s @50,63
+16	e4 list #recycler_view sF @50,60
+11	e4 list s @50,53
+18	e4 txt "100 %" #usage_summary @21,30
+20	e4 txt "Mon, Dec 21" #date @14,12
+26	e4 txt "Paragraph 4: only text on this screen, nothing to press anyw" @50,5
+17	e4 txt "Recently opened apps" #title @51,29
+20	e4 txt "Static text number 1 that just takes up " @11,7
+24	e4 txt "Static text number 1 that just takes up room on the screen" @11,7
+15	e4 txt "first row right" @35,11
+14	e4 txt "hallo" @50,47
+24	e4 txt d="Battery charging, 100 percent." #batteryRemainingIcon @89,3
+19	e40 btn "Button alpha 40" c @50,36
+23	e40 btn "Key 40" #key_40 cl @12,21
+31	e40 btn "Key 40" d="Button number 40" #key_40 cl @12,21
+28	e40 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,81
+43	e40 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,81
+46	e40 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" d="الشبكة والإنترنت؛ الجوال، Wi‑F …" c @50,81
+23	e40 img "Item 40" #item_40 c @50,61
+36	e40 img "Item 40" d="Description 40 that says more than the t" #item_40 c @50,61
+28	e40 txt "Paragraph 40: only text on this screen, nothing to press any" @50,49
+27	e40 txt "Static text number 32 that just takes up room on the screen" @46,54
+19	e41 btn "Button beta 41" c @50,37
+23	e41 btn "Key 41" #key_41 cl @37,21
+31	e41 btn "Key 41" d="Button number 41" #key_41 cl @37,21
+38	e41 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,83
+47	e41 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,83
+28	e41 txt "Paragraph 41: only text on this screen, nothing to press any" @50,50
+27	e41 txt "Static text number 33 that just takes up room on the screen" @50,55
+19	e42 btn "Button gamma 42" c @50,38
+23	e42 btn "Key 42" #key_42 cl @62,21
+31	e42 btn "Key 42" d="Button number 42" #key_42 cl @62,21
+28	e42 txt "Paragraph 42: only text on this screen, nothing to press any" @50,51
+27	e42 txt "Static text number 34 that just takes up room on the screen" @53,57
+51	e42 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" @50,85
+19	e43 btn "Button delta 43" c @50,39
+23	e43 btn "Key 43" #key_43 cl @87,21
+31	e43 btn "Key 43" d="Button number 43" #key_43 cl @87,21
+31	e43 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,87
+36	e43 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,87
+28	e43 txt "Paragraph 43: only text on this screen, nothing to press any" @50,52
+27	e43 txt "Static text number 35 that just takes up room on the screen" @57,58
+23	e43 txt "Static text number 35 that just takes up" @57,58
+19	e44 btn "Button omega 44" c @50,40
+23	e44 btn "Key 44" #key_44 cl @12,23
+31	e44 btn "Key 44" d="Button number 44" #key_44 cl @12,23
+52	e44 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,89
+84	e44 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,89
+96	e44 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,89
+28	e44 txt "Paragraph 44: only text on this screen, nothing to press any" @50,53
+27	e44 txt "Static text number 36 that just takes up room on the screen" @61,60
+23	e44 txt "Static text number 36 that just takes up" @61,60
+19	e45 btn "Button sigma 45" c @50,41
+18	e45 btn "Go 36" c @94,60
+23	e45 btn "Key 45" #key_45 cl @37,23
+31	e45 btn "Key 45" d="Button number 45" #key_45 cl @37,23
+28	e45 txt "Paragraph 45: only text on this screen, nothing to press any" @50,55
+34	e45 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,91
+19	e46 btn "Button theta 46" c @50,42
+23	e46 btn "Key 46" #key_46 cl @62,23
+31	e46 btn "Key 46" d="Button number 46" #key_46 cl @62,23
+28	e46 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة ال" c @50,93
+31	e46 btn "الشبكة والإنترنت؛ الجوال، Wi‑Fi، نقطة الاتصال وتوفير البيانا" c @50,93
+28	e46 txt "Paragraph 46: only text on this screen, nothing to press any" @50,56
+27	e46 txt "Static text number 37 that just takes up room on the screen" @64,61
+23	e46 txt "Static text number 37 that just takes up" @64,61
+23	e47 btn "Key 47" #key_47 cl @87,23
+31	e47 btn "Key 47" d="Button number 47" #key_47 cl @87,23
+22	e47 btn "a b c d e f g h" c @50,43
+21	e47 btn "a b c d e f g" c @50,43
+38	e47 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,95
+47	e47 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,95
+28	e47 txt "Paragraph 47: only text on this screen, nothing to press any" @50,57
+27	e47 txt "Static text number 38 that just takes up room on the screen" @68,63
+23	e47 txt "Static text number 38 that just takes up" @68,63
+23	e48 btn "Key 48" #key_48 cl @12,25
+31	e48 btn "Key 48" d="Button number 48" #key_48 cl @12,25
+33	e48 txt "A B C D E F G H I J K L M N O P Q R S T" @50,44
+28	e48 txt "Paragraph 48: only text on this screen, nothing to press any" @50,58
+27	e48 txt "Static text number 39 that just takes up room on the screen" @72,64
+23	e48 txt "Static text number 39 that just takes up" @72,64
+72	e48 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" d="नेटवर्क और इंटरनेट; मोबाइल, वा …" @50,97
+23	e49 btn "Key 49" #key_49 cl @37,25
+31	e49 btn "Key 49" d="Button number 49" #key_49 cl @37,25
+24	e49 txt "Paragraph 49: only text on this screen, " @50,59
+28	e49 txt "Paragraph 49: only text on this screen, nothing to press any" @50,59
+27	e49 txt "Static text number 40 that just takes up room on the screen" @76,66
+23	e49 txt "Static text number 40 that just takes up" @76,66
+28	e5 btn "B1 native · local · 100 ms" #btnB1 c @50,28
+16	e5 btn "Button sigma 5" c @50,5
+19	e5 btn "Calls & SMS; T-Mobile" c @50,38
+19	e5 btn "Connected devices; Bluetooth, pairing" c @50,29
+16	e5 btn "E" c @90,5 w=3
+21	e5 btn "Freefall; 0 min. ago" c @50,35
+19	e5 btn "Key 5" #key_5 cl @37,3
+26	e5 btn "Key 5" d="Button number 5" #key_5 cl @37,3
+23	e5 btn "Keyboard; On-screen keyboard, physical keyboard, tools" c @50,38
+24	e5 btn "Network & internet; Mobile, Wi‑Fi, hotspot" c @50,37
+25	e5 btn "No one is on your speed dial yet" #empty_list_view c @50,50
+32	e5 btn "Row 5: a button whose label goes on well past forty characte" d="More" c @50,10
+28	e5 btn "Row 5: a button whose label goes on well" d="More" c @50,10
+14	e5 btn "Three" c @50,60
+21	e5 btn "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" c @50,25
+37	e5 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை" c @50,11
+46	e5 btn "நெட்வொர்க் மற்றும் இணையம்; மொபைல், வைஃபை, ஹாட்ஸ்பாட்" c @50,11
+15	e5 btn #search_widget_text c @55,14
+9	e5 btn c @4,8
+11	e5 btn c @91,53
+12	e5 btn cF @50,54
+15	e5 btn d="More options" cl @95,8
+19	e5 img "Item 5" #item_5 c @50,8
+31	e5 img "Item 5" d="Description 5 that says more than the te" #item_5 c @50,8
+14	e5 list #list_results s @50,37
+11	e5 list s @45,50
+18	e5 txt "100%" #battery_percentage_view @90,3
+20	e5 txt "2.2 GB used" #usage_summary @23,30
+16	e5 txt "Albums" #text1 @24,8
+15	e5 txt "Brightness" #title @51,29
+17	e5 txt "Charged" #bottom_summary @51,38
+17	e5 txt "Downloaded apps" #title @51,29
+12	e5 txt "Downloads" @30,8
+15	e5 txt "Manage" #title @51,29
+16	e5 txt "Media volume" #title @57,28
+26	e5 txt "Paragraph 5: only text on this screen, nothing to press anyw" @50,7
+20	e5 txt "Static text number 2 that just takes up " @15,9
+24	e5 txt "Static text number 2 that just takes up room on the screen" @15,9
+25	e5 txt d="Battery charging, 100 percent." #batteryRemainingIcon @90,12
+23	e50 btn "Key 50" #key_50 cl @62,25
+31	e50 btn "Key 50" d="Button number 50" #key_50 cl @62,25
+24	e50 txt "Paragraph 50: only text on this screen, " @50,61
+28	e50 txt "Paragraph 50: only text on this screen, nothing to press any" @50,61
+27	e50 txt "Static text number 41 that just takes up room on the screen" @79,67
+23	e50 txt "Static text number 41 that just takes up" @79,67
+23	e51 btn "Key 51" #key_51 cl @87,25
+31	e51 btn "Key 51" d="Button number 51" #key_51 cl @87,25
+24	e51 txt "Paragraph 51: only text on this screen, " @50,62
+28	e51 txt "Paragraph 51: only text on this screen, nothing to press any" @50,62
+27	e51 txt "Static text number 42 that just takes up room on the screen" @83,69
+23	e51 txt "Static text number 42 that just takes up" @83,69
+18	e52 btn "Go 42" c @94,69
+23	e52 btn "Key 52" #key_52 cl @12,27
+31	e52 btn "Key 52" d="Button number 52" #key_52 cl @12,27
+24	e52 txt "Paragraph 52: only text on this screen, " @50,63
+28	e52 txt "Paragraph 52: only text on this screen, nothing to press any" @50,63
+23	e53 btn "Key 53" #key_53 cl @37,27
+31	e53 btn "Key 53" d="Button number 53" #key_53 cl @37,27
+24	e53 txt "Paragraph 53: only text on this screen, " @50,64
+28	e53 txt "Paragraph 53: only text on this screen, nothing to press any" @50,64
+27	e53 txt "Static text number 43 that just takes up room on the screen" @87,70
+23	e53 txt "Static text number 43 that just takes up" @87,70
+23	e54 btn "Key 54" #key_54 cl @62,27
+31	e54 btn "Key 54" d="Button number 54" #key_54 cl @62,27
+24	e54 txt "Paragraph 54: only text on this screen, " @50,65
+28	e54 txt "Paragraph 54: only text on this screen, nothing to press any" @50,65
+27	e54 txt "Static text number 44 that just takes up room on the screen" @10,72
+23	e55 btn "Key 55" #key_55 cl @87,27
+31	e55 btn "Key 55" d="Button number 55" #key_55 cl @87,27
+24	e55 txt "Paragraph 55: only text on this screen, " @50,67
+28	e55 txt "Paragraph 55: only text on this screen, nothing to press any" @50,67
+27	e55 txt "Static text number 45 that just takes up room on the screen" @14,73
+23	e56 btn "Key 56" #key_56 cl @12,29
+31	e56 btn "Key 56" d="Button number 56" #key_56 cl @12,29
+24	e56 txt "Paragraph 56: only text on this screen, " @50,68
+28	e56 txt "Paragraph 56: only text on this screen, nothing to press any" @50,68
+27	e56 txt "Static text number 46 that just takes up room on the screen" @18,75
+23	e57 btn "Key 57" #key_57 cl @37,29
+31	e57 btn "Key 57" d="Button number 57" #key_57 cl @37,29
+24	e57 txt "Paragraph 57: only text on this screen, " @50,69
+28	e57 txt "Paragraph 57: only text on this screen, nothing to press any" @50,69
+27	e57 txt "Static text number 47 that just takes up room on the screen" @21,76
+23	e58 btn "Key 58" #key_58 cl @62,29
+31	e58 btn "Key 58" d="Button number 58" #key_58 cl @62,29
+24	e58 txt "Paragraph 58: only text on this screen, " @50,70
+28	e58 txt "Paragraph 58: only text on this screen, nothing to press any" @50,70
+27	e58 txt "Static text number 48 that just takes up room on the screen" @25,78
+18	e59 btn "Go 48" c @94,78
+23	e59 btn "Key 59" #key_59 cl @87,29
+31	e59 btn "Key 59" d="Button number 59" #key_59 cl @87,29
+24	e59 txt "Paragraph 59: only text on this screen, " @50,71
+28	e59 txt "Paragraph 59: only text on this screen, nothing to press any" @50,71
+23	e6 btn "ADD A FAVORITE" #empty_list_view_action c @50,56
+21	e6 btn "App notifications; Control notifications from individual app" c @50,35
+20	e6 btn "Apps; Recent apps, default apps" c @50,39
+27	e6 btn "B2 native · local · 30 ms" #btnB2 c @50,33
+22	e6 btn "Battery usage; View usage since last full charge" c @50,45
+19	e6 btn "Brightness level; 83%" c @50,35
+16	e6 btn "Button theta 6" c @50,6
+14	e6 btn "Camera" c @50,50
+19	e6 btn "Connected devices; Bluetooth, pairing" c @50,46
+17	e6 btn "F" c @90,15 w=3
+27	e6 btn "Freefall agent; On / Watches the screen and acts for a contr" c @50,36
+14	e6 btn "Gallery" cl @31,77
+16	e6 btn "Gestures" c @50,45
+19	e6 btn "Key 6" #key_6 cl @62,3
+26	e6 btn "Key 6" d="Button number 6" #key_6 cl @62,3
+28	e6 btn "Row 6: a button whose label goes on well past forty characte" c @50,12
+24	e6 btn "Row 6: a button whose label goes on well" c @50,12
+18	e6 btn "SIMs; T-Mobile" c @50,46
+21	e6 btn "WebView Shell; 2 min. ago" c @50,43
+21	e6 btn "Wi-Fi; Network & internet > Internet" c @50,17
+28	e6 btn "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" c @50,30
+10	e6 btn c @4,10
+12	e6 chk ckK @55,50
+16	e6 ime "keyboard" @50,85 w=2
+20	e6 img "Item 6" #item_6 c @50,10
+32	e6 img "Item 6" d="Description 6 that says more than the te" #item_6 c @50,10
+19	e6 txt "100%" #battery_percentage_view @91,12
+20	e6 txt "8.0 GB total" #total_summary @68,32
+16	e6 txt "ALARM" #text1 @11,9
+16	e6 txt "Downloads" #breadcrumb_text @13,13
+16	e6 txt "ENGLISH (US)" @50,61
+26	e6 txt "Paragraph 6: only text on this screen, nothing to press anyw" @50,8
+21	e6 txt "Static text number 3 that just takes up " @19,10
+25	e6 txt "Static text number 3 that just takes up room on the screen" @19,10
+50	e6 txt "नेटवर्क और इंटरनेट; मोबाइल, वाई-फ़ाई, हॉटस्पॉट और डेटा बचाने" @50,13
+18	e6 txt d="Media volume" #seekbar @57,32
+18	e6 txt d="Phone three bars." #mobile_combo @80,3
+23	e60 btn "Key 60" #key_60 cl @12,31
+31	e60 btn "Key 60" d="Button number 60" #key_60 cl @12,31
+24	e60 txt "Paragraph 60: only text on this screen, " @50,73
+28	e60 txt "Paragraph 60: only text on this screen, nothing to press any" @50,73
+27	e60 txt "Static text number 49 that just takes up room on the screen" @29,79
+23	e61 btn "Key 61" #key_61 cl @37,31
+31	e61 btn "Key 61" d="Button number 61" #key_61 cl @37,31
+24	e61 txt "Paragraph 61: only text on this screen, " @50,74
+28	e61 txt "Paragraph 61: only text on this screen, nothing to press any" @50,74
+27	e61 txt "Static text number 50 that just takes up room on the screen" @32,81
+23	e62 btn "Key 62" #key_62 cl @62,31
+31	e62 btn "Key 62" d="Button number 62" #key_62 cl @62,31
+24	e62 txt "Paragraph 62: only text on this screen, " @50,75
+28	e62 txt "Paragraph 62: only text on this screen, nothing to press any" @50,75
+27	e62 txt "Static text number 51 that just takes up room on the screen" @36,82
+23	e63 btn "Key 63" #key_63 cl @87,31
+31	e63 btn "Key 63" d="Button number 63" #key_63 cl @87,31
+24	e63 txt "Paragraph 63: only text on this screen, " @50,76
+28	e63 txt "Paragraph 63: only text on this screen, nothing to press any" @50,76
+27	e63 txt "Static text number 52 that just takes up room on the screen" @40,84
+23	e64 btn "Key 64" #key_64 cl @12,33
+31	e64 btn "Key 64" d="Button number 64" #key_64 cl @12,33
+24	e64 txt "Paragraph 64: only text on this screen, " @50,77
+28	e64 txt "Paragraph 64: only text on this screen, nothing to press any" @50,77
+27	e64 txt "Static text number 53 that just takes up room on the screen" @44,85
+23	e65 btn "Key 65" #key_65 cl @37,33
+31	e65 btn "Key 65" d="Button number 65" #key_65 cl @37,33
+24	e65 txt "Paragraph 65: only text on this screen, " @50,79
+28	e65 txt "Paragraph 65: only text on this screen, nothing to press any" @50,79
+27	e65 txt "Static text number 54 that just takes up room on the screen" @47,87
+18	e66 btn "Go 54" c @94,87
+23	e66 btn "Key 66" #key_66 cl @62,33
+31	e66 btn "Key 66" d="Button number 66" #key_66 cl @62,33
+24	e66 txt "Paragraph 66: only text on this screen, " @50,80
+28	e66 txt "Paragraph 66: only text on this screen, nothing to press any" @50,80
+23	e67 btn "Key 67" #key_67 cl @87,33
+31	e67 btn "Key 67" d="Button number 67" #key_67 cl @87,33
+24	e67 txt "Paragraph 67: only text on this screen, " @50,81
+28	e67 txt "Paragraph 67: only text on this screen, nothing to press any" @50,81
+27	e67 txt "Static text number 55 that just takes up room on the screen" @51,88
+23	e68 btn "Key 68" #key_68 cl @12,35
+31	e68 btn "Key 68" d="Button number 68" #key_68 cl @12,35
+24	e68 txt "Paragraph 68: only text on this screen, " @50,82
+28	e68 txt "Paragraph 68: only text on this screen, nothing to press any" @50,82
+27	e68 txt "Static text number 56 that just takes up room on the screen" @55,90
+23	e69 btn "Key 69" #key_69 cl @37,35
+31	e69 btn "Key 69" d="Button number 69" #key_69 cl @37,35
+24	e69 txt "Paragraph 69: only text on this screen, " @50,83
+28	e69 txt "Paragraph 69: only text on this screen, nothing to press any" @50,83
+27	e69 txt "Static text number 57 that just takes up room on the screen" @58,91
+20	e7 btn "Apps; Recent apps, default apps" c @50,56
+28	e7 btn "B3 native · remote · 100 ms" #btnB3 c @50,38
+18	e7 btn "Battery Saver; Off" c @50,54
+16	e7 btn "Button kappa 7" c @50,7
+28	e7 btn "Date & time; GMT+00:00 Coordinated Universal Time" c @50,53
+20	e7 btn "Hotspot & tethering; Off" c @50,61
+19	e7 btn "Key 7" #key_7 cl @87,3
+26	e7 btn "Key 7" d="Button number 7" #key_7 cl @87,3
+23	e7 btn "Notification history; Show recent and snoozed notifications" c @50,43
+19	e7 btn "Notifications; Notification history, conversations" c @50,48
+14	e7 btn "Phone" cl @12,91
+28	e7 btn "Row 7: a button whose label goes on well past forty characte" c @50,13
+24	e7 btn "Row 7: a button whose label goes on well" c @50,13
+19	e7 btn "See all 15 apps" c @50,51
+15	e7 btn "Storage manager" c @50,41
+21	e7 btn "Wi-Fi scanning; Wi‑Fi scanning" c @50,25
+30	e7 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリ" c @50,15
+35	e7 btn "ネットワークとインターネット; モバイル、Wi-Fi、アクセス ポイントとテザリングの設定をここで変更します" c @50,15
+10	e7 btn c @6,12
+18	e7 btn d="key pad" #fab c @89,84
+20	e7 img "Item 7" #item_7 c @50,11
+32	e7 img "Item 7" d="Description 7 that says more than the te" #item_7 c @50,11
+14	e7 img "Same" c @50,35
+18	e7 img d="Wifi signal full." #wifi_signal @77,3
+11	e7 list s @50,18
+12	e7 sw ckx @65,50
+16	e7 txt "CLOCK" #text1 @34,9
+16	e7 txt "Call volume" #title @57,38
+15	e7 txt "Display" #title @51,45
+16	e7 txt "Lock display" #title @51,43
+26	e7 txt "Paragraph 7: only text on this screen, nothing to press anyw" @50,9
+21	e7 txt "Static text number 4 that just takes up " @22,12
+25	e7 txt "Static text number 4 that just takes up room on the screen" @22,12
+13	e7 txt "hi" @50,64
+18	e7 txt "third row, second by order" @15,31
+19	e7 txt d="Phone three bars." #mobile_combo @81,12
+23	e70 btn "Key 70" #key_70 cl @62,35
+31	e70 btn "Key 70" d="Button number 70" #key_70 cl @62,35
+24	e70 txt "Paragraph 70: only text on this screen, " @50,85
+28	e70 txt "Paragraph 70: only text on this screen, nothing to press any" @50,85
+27	e70 txt "Static text number 58 that just takes up room on the screen" @62,93
+23	e70 txt "Static text number 58 that just takes up" @62,93
+23	e71 btn "Key 71" #key_71 cl @87,35
+31	e71 btn "Key 71" d="Button number 71" #key_71 cl @87,35
+24	e71 txt "Paragraph 71: only text on this screen, " @50,86
+28	e71 txt "Paragraph 71: only text on this screen, nothing to press any" @50,86
+27	e71 txt "Static text number 59 that just takes up room on the screen" @66,94
+23	e71 txt "Static text number 59 that just takes up" @66,94
+23	e72 btn "Key 72" #key_72 cl @12,37
+31	e72 btn "Key 72" d="Button number 72" #key_72 cl @12,37
+24	e72 txt "Paragraph 72: only text on this screen, " @50,87
+28	e72 txt "Paragraph 72: only text on this screen, nothing to press any" @50,87
+23	e73 btn "Key 73" #key_73 cl @37,37
+31	e73 btn "Key 73" d="Button number 73" #key_73 cl @37,37
+24	e73 txt "Paragraph 73: only text on this screen, " @50,88
+28	e73 txt "Paragraph 73: only text on this screen, nothing to press any" @50,88
+23	e74 btn "Key 74" #key_74 cl @62,37
+31	e74 btn "Key 74" d="Button number 74" #key_74 cl @62,37
+24	e74 txt "Paragraph 74: only text on this screen, " @50,89
+28	e74 txt "Paragraph 74: only text on this screen, nothing to press any" @50,89
+23	e75 btn "Key 75" #key_75 cl @87,37
+31	e75 btn "Key 75" d="Button number 75" #key_75 cl @87,37
+24	e75 txt "Paragraph 75: only text on this screen, " @50,91
+28	e75 txt "Paragraph 75: only text on this screen, nothing to press any" @50,91
+23	e76 btn "Key 76" #key_76 cl @12,39
+31	e76 btn "Key 76" d="Button number 76" #key_76 cl @12,39
+24	e76 txt "Paragraph 76: only text on this screen, " @50,92
+28	e76 txt "Paragraph 76: only text on this screen, nothing to press any" @50,92
+23	e77 btn "Key 77" #key_77 cl @37,39
+31	e77 btn "Key 77" d="Button number 77" #key_77 cl @37,39
+24	e77 txt "Paragraph 77: only text on this screen, " @50,93
+28	e77 txt "Paragraph 77: only text on this screen, nothing to press any" @50,93
+23	e78 btn "Key 78" #key_78 cl @62,39
+31	e78 btn "Key 78" d="Button number 78" #key_78 cl @62,39
+24	e78 txt "Paragraph 78: only text on this screen, " @50,94
+28	e78 txt "Paragraph 78: only text on this screen, nothing to press any" @50,94
+23	e79 btn "Key 79" #key_79 cl @87,39
+31	e79 btn "Key 79" d="Button number 79" #key_79 cl @87,39
+24	e79 txt "Paragraph 79: only text on this screen, " @50,95
+28	e79 txt "Paragraph 79: only text on this screen, nothing to press any" @50,95
+28	e8 btn "B4 WebView · local · 100 ms" #btnB4 c @50,43
+14	e8 btn "Backup" c @50,60
+22	e8 btn "Battery percentage; Show battery percentage in status bar" c @50,62
+19	e8 btn "Battery; 100%" c @50,58
+16	e8 btn "Button alpha 8" c @50,8
+18	e8 btn "Data Saver; Off" c @50,70
+17	e8 btn "Display size and text" c @50,50
+19	e8 btn "Favorites" #speed_dial_tab c @17,92
+17	e8 btn "I already know this" c @50,71
+19	e8 btn "Key 8" #key_8 cl @12,5
+26	e8 btn "Key 8" d="Button number 8" #key_8 cl @12,5
+20	e8 btn "Lock screen; Show all notification content" c @50,49
+14	e8 btn "Messaging" cl @31,91
+19	e8 btn "Notifications; Notification history, conversations" c @50,66
+51	e8 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" c @50,17
+83	e8 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 an" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,17
+95	e8 btn "Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ bring 🍕🍕🍕 and 🎸 at 8 🕗 sharp, do" d="Party 🎉🎉 tonight 👨‍👩‍👧‍👦 ❤️ br …" c @50,17
+28	e8 btn "Row 8: a button whose label goes on well past forty characte" c @50,15
+24	e8 btn "Row 8: a button whose label goes on well" c @50,15
+25	e8 btn "Wi-Fi certificate; More security & privacy > Encryption & cr" c @50,35
+11	e8 btn c @50,58
+14	e8 chk "Images" ck @18,18
+20	e8 img "Item 8" #item_8 c @50,13
+32	e8 img "Item 8" d="Description 8 that says more than the te" #item_8 c @50,13
+21	e8 img "Text" d="Different from the text" cl @50,40
+19	e8 img d="Wifi signal full." #wifi_signal @78,12
+24	e8 sw "Internet, AndroidWifi" d="Internet,AndroidWifi" clkK @26,9
+19	e8 sw d="Storage manager" #switchWidget ck @87,41
+11	e8 tab c @75,50
+15	e8 txt "Conversation" #title @51,51
+15	e8 txt "General" #title @51,58
+27	e8 txt "Paragraph 8: only text on this screen, nothing to press anyw" @50,10
+21	e8 txt "Static text number 5 that just takes up " @26,13
+25	e8 txt "Static text number 5 that just takes up room on the screen" @26,13
+15	e8 txt "TIMER" #text1 @56,9
+18	e8 txt d="Call volume" #seekbar @57,42
+23	e80 btn "Key 80" #key_80 cl @12,41
+31	e80 btn "Key 80" d="Button number 80" #key_80 cl @12,41
+24	e80 txt "Paragraph 80: only text on this screen, " @50,97
+28	e80 txt "Paragraph 80: only text on this screen, nothing to press any" @50,97
+23	e81 btn "Key 81" #key_81 cl @37,41
+31	e81 btn "Key 81" d="Button number 81" #key_81 cl @37,41
+23	e82 btn "Key 82" #key_82 cl @62,41
+31	e82 btn "Key 82" d="Button number 82" #key_82 cl @62,41
+23	e83 btn "Key 83" #key_83 cl @87,41
+31	e83 btn "Key 83" d="Button number 83" #key_83 cl @87,41
+23	e84 btn "Key 84" #key_84 cl @12,43
+31	e84 btn "Key 84" d="Button number 84" #key_84 cl @12,43
+23	e85 btn "Key 85" #key_85 cl @37,43
+31	e85 btn "Key 85" d="Button number 85" #key_85 cl @37,43
+23	e86 btn "Key 86" #key_86 cl @62,43
+31	e86 btn "Key 86" d="Button number 86" #key_86 cl @62,43
+23	e87 btn "Key 87" #key_87 cl @87,43
+31	e87 btn "Key 87" d="Button number 87" #key_87 cl @87,43
+23	e88 btn "Key 88" #key_88 cl @12,45
+31	e88 btn "Key 88" d="Button number 88" #key_88 cl @12,45
+23	e89 btn "Key 89" #key_89 cl @37,45
+31	e89 btn "Key 89" d="Button number 89" #key_89 cl @37,45
+19	e9 btn "Battery; 100%" c @50,75
+16	e9 btn "Button beta 9" c @50,8
+16	e9 btn "Color and motion" c @50,56
+14	e9 btn "Continue" c @50,92
+19	e9 btn "Conversations; No priority conversations" c @50,58
+23	e9 btn "Default apps; WebView Shell, Phone, and Messaging" c @50,64
+27	e9 btn "Free up space; Go to Files app to manage and free up space" c @51,49
+19	e9 btn "Key 9" #key_9 cl @37,5
+26	e9 btn "Key 9" d="Button number 9" #key_9 cl @37,5
+20	e9 btn "Multiple users; Signed in as Owner" c @50,68
+19	e9 btn "Recents" #call_log_tab c @50,92
+28	e9 btn "Row 9: a button whose label goes on well past forty characte" c @50,17
+24	e9 btn "Row 9: a button whose label goes on well" c @50,17
+18	e9 btn "Screen timeout; Not set" c @50,58
+19	e9 btn "Stop run" #btnStopRun c @50,48
+28	e9 btn "Storage; 27% used - 5.82 GB free" c @50,68
+16	e9 btn "VPN; None" c @50,79
+16	e9 btn "WebView Browser Tester" cl @69,91
+21	e9 btn "Wi-Fi scanning; Location > Location services" c @50,44
+11	e9 btn c @50,60
+14	e9 chk "Audio" ck @42,18
+20	e9 img "Item 9" #item_9 c @50,14
+32	e9 img "Item 9" d="Description 9 that says more than the te" #item_9 c @50,14
+24	e9 img d="dddddddddddddddddddddddddddddddddddddddd" c @50,45
+10	e9 other @85,50
+18	e9 sw "Battery percentage" #switch_widget k @89,62
+20	e9 sw "Bluetooth, On" d="Bluetooth." clkK @73,9
+27	e9 txt "Paragraph 9: only text on this screen, nothing to press anyw" @50,11
+16	e9 txt "Ring volume" #title @57,48
+16	e9 txt "STOPWATCH" #text1 @79,9
+21	e9 txt "Static text number 6 that just takes up " @30,15
+25	e9 txt "Static text number 6 that just takes up room on the screen" @30,15
+18	e9 txt "third row, third by order" @15,32
+33	e9 txt "网络和互联网; 移动网络、WLAN、热点和流量节省程序的设置都在这里可以更改和查看" @50,19
+18	e9 txt d="Display brightness" #brightness_slider @50,18
+23	e90 btn "Key 90" #key_90 cl @62,45
+31	e90 btn "Key 90" d="Button number 90" #key_90 cl @62,45
+23	e91 btn "Key 91" #key_91 cl @87,45
+31	e91 btn "Key 91" d="Button number 91" #key_91 cl @87,45
+23	e92 btn "Key 92" #key_92 cl @12,47
+31	e92 btn "Key 92" d="Button number 92" #key_92 cl @12,47
+23	e93 btn "Key 93" #key_93 cl @37,47
+31	e93 btn "Key 93" d="Button number 93" #key_93 cl @37,47
+23	e94 btn "Key 94" #key_94 cl @62,47
+31	e94 btn "Key 94" d="Button number 94" #key_94 cl @62,47
+23	e95 btn "Key 95" #key_95 cl @87,47
+31	e95 btn "Key 95" d="Button number 95" #key_95 cl @87,47
+23	e96 btn "Key 96" #key_96 cl @12,49
+31	e96 btn "Key 96" d="Button number 96" #key_96 cl @12,49
+23	e97 btn "Key 97" #key_97 cl @37,49
+31	e97 btn "Key 97" d="Button number 97" #key_97 cl @37,49
+23	e98 btn "Key 98" #key_98 cl @62,49
+31	e98 btn "Key 98" d="Button number 98" #key_98 cl @62,49
+23	e99 btn "Key 99" #key_99 cl @87,49
+31	e99 btn "Key 99" d="Button number 99" #key_99 cl @87,49

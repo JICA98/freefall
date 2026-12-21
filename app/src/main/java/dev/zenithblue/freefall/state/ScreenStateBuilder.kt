@@ -164,7 +164,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
         const val MAX_ABSORB = 4
         const val LABEL_SEP = "; "
 
-        /** Trim, collapse whitespace, cap at [max] chars. */
+        /** Trim, collapse whitespace, cap at [max] chars (UTF-16 units; half an emoji at the cut goes too, [Texts.cut]). */
         fun clean(s: String?, max: Int = MAX_TEXT): String {
             if (s.isNullOrEmpty()) return ""
             val sb = StringBuilder(minOf(s.length, max))
@@ -181,7 +181,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
             }
             var end = sb.length
             while (end > 0 && sb[end - 1] == ' ') end--
-            return if (end > max) sb.substring(0, max) else sb.substring(0, end)
+            return if (end > max) Texts.cut(sb, max) else sb.substring(0, end)
         }
 
         /** True when a description only says again what the text says (09 §1). */
@@ -276,7 +276,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
                 if (sb.isNotEmpty()) sb.append(LABEL_SEP)
                 sb.append(s)
             }
-            return if (sb.length > max) sb.substring(0, max).trimEnd() else sb.toString()
+            return if (sb.length > max) Texts.cut(sb, max).trimEnd() else sb.toString()
         }
 
         /**

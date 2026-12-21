@@ -18,6 +18,11 @@ object NodeWalker {
         val pkg: String,
         val imeVisible: Boolean,
         val hasWebView: Boolean,
+        /**
+         * An application window was listed but could not be read, or no application window
+         * had anything in it: the app is probably still coming up ([Relook]).
+         */
+        val incomplete: Boolean = false,
     )
 
     private class Walk {
@@ -33,6 +38,8 @@ object NodeWalker {
         var activePkg: String? = null
         var focusedPkg: String? = null
         var firstAppPkg: String? = null
+        var unreadApp = false
+        var appWithContent = false
         val screenArea = screenW.toLong() * screenH.toLong()
         val bounds = Rect()
         val windows: List<AccessibilityWindowInfo> = try {
@@ -56,12 +63,18 @@ object NodeWalker {
                 w.root
             } catch (e: Exception) {
                 null
-            } ?: continue
+            }
+            if (root == null) {
+                // Listed, but its content is not there (yet).
+                if (type == AccessibilityWindowInfo.TYPE_APPLICATION) unreadApp = true
+                continue
+            }
             val pkg = root.packageName?.toString().orEmpty()
             val walk = Walk()
             val raw = convert(root, pkg, 0, walk)
             if (walk.webView) hasWeb = true
             out.add(RawWindow(raw, pkg, mapped, w.isFocused))
+            if (type == AccessibilityWindowInfo.TYPE_APPLICATION && walk.count > 1) appWithContent = true
             if (type == AccessibilityWindowInfo.TYPE_APPLICATION) {
                 if (firstAppPkg == null) firstAppPkg = pkg
                 if (w.isActive && activePkg == null) activePkg = pkg
@@ -81,11 +94,12 @@ object NodeWalker {
                 out.add(RawWindow(convert(root, pkg, 0, walk), pkg, RawWindow.TYPE_APPLICATION, true))
                 hasWeb = walk.webView
                 firstAppPkg = pkg
+                if (walk.count > 1) appWithContent = true
             }
         }
 
         val pkg = activePkg ?: focusedPkg ?: firstAppPkg ?: out.firstOrNull()?.pkg ?: ""
-        return Result(out, pkg, ime, hasWeb)
+        return Result(out, pkg, ime, hasWeb, incomplete = unreadApp || !appWithContent)
     }
 
     /**

@@ -51,6 +51,11 @@ Java_dev_zenithblue_freefall_exec_LlamaNative_pin(JNIEnv * env, jobject, jintArr
     return ff::Engine::pin(list) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jint JNICALL
+Java_dev_zenithblue_freefall_exec_LlamaNative_tokens(JNIEnv * env, jobject, jbyteArray text) {
+    return g_engine.count_tokens(from_bytes(env, text));
+}
+
 JNIEXPORT void JNICALL
 Java_dev_zenithblue_freefall_exec_LlamaNative_setThreads(JNIEnv *, jobject, jint nThreads) {
     g_engine.set_threads(nThreads);

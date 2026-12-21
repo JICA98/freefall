@@ -40,6 +40,9 @@ class ExecutorLoopTest {
             return ExecResult(ExecResult.OK, answers.removeFirstOrNull() ?: """{"a":[{"done":"nothing left"}]}""", 700, 650, 9, 1500, 82_000, 410_000)
         }
 
+        /** A made-up tokenizer: four characters a token. The loop only passes it on. */
+        override fun tokens(text: String): Int = (text.length + 3) / 4
+
         override fun cancel() {
             cancels++
         }
