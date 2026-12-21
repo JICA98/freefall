@@ -154,6 +154,19 @@ int main(int argc, char ** argv) {
     const ff::Result r8 = e.run(b.text, MAX_TOKENS, b.stable);
     CHECK(r8.code == ff::OK && r8.text == r3c.text, "after a cancel, other task: %d warm '%s' / cold '%s'", r8.code, r8.text.c_str(), r3c.text.c_str());
 
+    // What v2 of the model learned (docs/11): on the Settings home screen, "Open Display" is
+    // not among the rows shown, so the answer is to scroll; v1 tapped the list here. Only
+    // "a scroll" is checked: on this prompt "down" and "up" are so close for the model that
+    // the number of threads decides (4 threads gave down, 1 to 3 gave up, on one x86_64 machine).
+    const std::string home = read(dir + "/04-settings-home.user.txt");
+    CHECK(home.find("\"subgoal\":\"Open Display\"") != std::string::npos && home.find("Display;") == std::string::npos,
+          "04-settings-home is not the screen this check is about");
+    const Prompt d = prompt(system, home);
+    const ff::Result r9 = e.run(d.text, MAX_TOKENS, d.stable);
+    CHECK(r9.code == ff::OK && (r9.text == "{\"a\":[{\"scroll\":{\"dir\":\"down\"}}]}" || r9.text == "{\"a\":[{\"scroll\":{\"dir\":\"up\"}}]}"),
+          "target below the fold: %d '%s'", r9.code, r9.text.c_str());
+    printf("target below the fold: %d of %d from the cache, answer %s\n", r9.cached_tokens, r9.prompt_tokens, r9.text.c_str());
+
     printf(failures == 0 ? "model test: all checks passed\n" : "model test: %d check(s) FAILED\n", failures);
     return failures == 0 ? 0 : 1;
 }

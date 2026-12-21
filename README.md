@@ -62,13 +62,13 @@ Only a real touch on the screen or a hardware key pauses the agent. Pages that c
 
 The small model that picks each step can run on the phone (docs/09 §3): llama.cpp through JNI, in a process of its own, talking to the app over the same protocol as a controller. Settings → Executor chooses **On-device**, **Cloud** or **Auto** (on-device when the model is there).
 
-It needs **the model**, which is not in this repository: `ff-exec-q35-08b-v1-Q8_0.gguf` (docs/10; 812 MB) from [`jica98/ff-exec-q35-08b-v1`](https://huggingface.co/jica98/ff-exec-q35-08b-v1) on Hugging Face. Developer → On-device model downloads it; the address and the SHA-256 of docs/10 are filled in, and the file is only used when the hash matches. It can also import a file. With a debug build the quickest way is adb:
+It needs **the model**, which is not in this repository: `ff-exec-q35-08b-v2-Q8_0.gguf` (docs/11; 812 MB) from [`jica98/ff-exec-q35-08b-v2`](https://huggingface.co/jica98/ff-exec-q35-08b-v2) on Hugging Face. Developer → On-device model downloads it; the address and the SHA-256 of docs/11 are filled in, and the file is only used when the hash matches. It can also import a file. With a debug build the quickest way is adb:
 
 ```sh
-tools/fetch_executor_model.sh ff-exec-q35-08b-v1-Q8_0.gguf      # downloads and checks the SHA-256
-adb push ff-exec-q35-08b-v1-Q8_0.gguf /data/local/tmp/
+tools/fetch_executor_model.sh ff-exec-q35-08b-v2-Q8_0.gguf      # downloads and checks the SHA-256
+adb push ff-exec-q35-08b-v2-Q8_0.gguf /data/local/tmp/
 adb shell run-as dev.zenithblue.freefall mkdir -p files/models
-adb shell run-as dev.zenithblue.freefall cp /data/local/tmp/ff-exec-q35-08b-v1-Q8_0.gguf files/models/
+adb shell run-as dev.zenithblue.freefall cp /data/local/tmp/ff-exec-q35-08b-v2-Q8_0.gguf files/models/
 ```
 
 The prompt is format v1 of docs/10 (see [Executor prompt](#executor-prompt-format-v1)); its system text is in the code.
@@ -80,7 +80,7 @@ Then close and start Freefall once (or change the Executor setting) so it picks 
 
 Every step is a line in the timeline and a row in `logs/bench.csv` (Developer → Export logs): prompt tokens, tokens taken from the cache, prefill ms, generate ms and the total from "state ready" to "action dispatched". `python tools/exec_stats.py bench.csv` prints the median and p90 of those rows.
 
-**Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`) and with the real model (`tools/native_test.sh --model`), where the example of docs/10 gets the answer docs/10 expects. The whole path ran with the real model on the CI emulator (run 50732563948: the executor's process loaded it, and for the subgoal "Open Network & internet" on the Settings home screen the model tapped that row and the page came up; later steps reused the fixed part of the prompt and every step was logged). On the same screen the model did not scroll to a row that was below the fold. Nothing has been measured on a phone: the timing targets of docs/09 §5 are open. Details are in [docs/DEVIATIONS.md](docs/DEVIATIONS.md), "What ran on a device".
+**Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`) and with the real model (`tools/native_test.sh --model`), where the example of docs/10 gets the answer docs/10 expects. The whole path ran with the real model (v2) on the CI emulator (run 50833387716: the executor's process loaded it, and for the subgoal "Open Network & internet" on the Settings home screen the model tapped that row, the page came up, and its next answer was `done`; later steps reused the fixed part of the prompt and every step was logged). For a row below the fold v2 answers with a scroll, but on the one screen tried the direction was not stable. Nothing has been measured on a phone by this code: the timing targets of docs/09 §5 are open. Details are in [docs/DEVIATIONS.md](docs/DEVIATIONS.md), "What ran on a device".
 
 ## Reference controller
 

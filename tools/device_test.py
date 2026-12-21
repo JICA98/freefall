@@ -1330,8 +1330,8 @@ async def check_draw(run: Run, ch: Check) -> None:
     )
 
 
-EXEC_MODEL_NAME = "ff-exec-q35-08b-v1-Q8_0.gguf"
-EXEC_MODEL_SHA256 = "5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf"
+EXEC_MODEL_NAME = "ff-exec-q35-08b-v2-Q8_0.gguf"
+EXEC_MODEL_SHA256 = "6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6"
 
 
 def sha256_of(path: Path) -> str:

@@ -6,6 +6,10 @@ sha256 `5b8c47342d1335be4f553dc52c069a797374a135cdd2993e6f1d3dcec4780cdf`) only 
 screen format from 09 §2 is retired. The reference implementation is `tools/executor_v1/to_v1.py` (Python, in this repo). Any byte that
 differs from it moves the model off what it was trained on, so port it exactly and test against the golden files.
 
+> **Update, docs/11:** the app now loads **v2** of the model, `jica98/ff-exec-q35-08b-v2`
+> (`ff-exec-q35-08b-v2-Q8_0.gguf` at the repository's root, 811,841,152 bytes,
+> sha256 `6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6`). The prompt format below is unchanged.
+
 ## Prompt
 ```
 <|im_start|>system\n{SYSTEM_V1}<|im_end|>\n<|im_start|>user\n{USER}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n
