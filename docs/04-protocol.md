@@ -59,12 +59,14 @@ If the controller misses a `base`, it sends `get_state` and the app replies with
 {"v":1,"type":"draw_closed","did":"d1","by":"user"}
 {"v":1,"type":"draw_gone","did":"d1","why":"target_removed"}
 {"v":1,"type":"reset_memory"}
+{"v":1,"type":"answer","qid":"q1","ok":true,"by":"user"}
 ```
 - `user_text`: the user typed this into the bar and pressed send. It is sent whatever the agent is doing, and it does not stop a task. A request from the user also sets a paused or stopped agent running again, so `resumed` may come just before it.
 - `user_voice`: the microphone button was switched on (`"start"`) or off (`"end"`). No audio is sent yet.
 - `draw_closed`: the user removed a drawing with its X. `by` is always `"user"`.
 - `draw_gone`: the app removed a drawing itself. `why` is `"target_removed"` (the element it was anchored to is no longer in a stable state) or `"expired"` (its `ms` ran out). A drawing removed with `clear` is not reported.
 - `reset_memory`: the user pressed "Reset memory" in Settings.
+- `answer`: the reply to the controller's `ask` (below). `ok` is `true` only when the user pressed Allow, and `by` is then `"user"`. Cancel is `false` by `"user"`; the time running out is `false` by `"timeout"`; `false` by `"busy"` means nothing was shown, because another question or the review sheet of an action was up.
 
 ## Controller → app
 **Act** (1–3 actions recommended, max 8)
@@ -102,6 +104,12 @@ This is also the **executor's output format** in later milestones, so keep the p
 {"v":1,"type":"stop"}
 {"v":1,"type":"bench_start","variant":"native","n":30,"mode":"remote"}
 ```
+**A question for the user** (docs/13)
+```json
+{"v":1,"type":"ask","qid":"q1","text":"Allow this? press enter (send)","ms":30000}
+```
+The planner wants a yes before it goes on. The app shows its sheet with the text (at most 200 characters), Allow and Cancel, and a countdown of `ms` (3,000 to 120,000, default 30,000), and answers with `answer` (above). One question at a time. A yes allows nothing in the app by itself: an action that follows is checked by the safety gate like any other, and may get its own review sheet. `stop` answers an open question no.
+
 `say` is the agent's reply on the command bar. It stays until the next `say` or until the user sends something. With `"stream":true` the text is appended to the reply that is there; without it (or with `false`) it replaces the reply. At most 600 characters are kept.
 
 **The command bar and the drawings** (docs/08)

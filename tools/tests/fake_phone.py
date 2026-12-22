@@ -54,6 +54,10 @@ class FakePhone:
         self.frames_sent = 0
         self.ws: Any = None
         self.hold_results = False  # True: act is taken but never answered (for the pause test)
+        # What the "user" does with a question (`ask`): True presses Allow, False presses Cancel,
+        # None lets the time run out, "old" is an app from before `ask`.
+        self.answers: Any = True
+        self.asked: list[dict] = []
 
     # ---- what it shows
 
@@ -187,5 +191,14 @@ class FakePhone:
             if (list(self.stack), self.dark, self.search) != before:
                 await asyncio.sleep(0.01)
                 await self.send(self.state())
+        elif t == "ask":
+            self.asked.append(msg)
+            if self.answers == "old":
+                await self.send({"v": 1, "type": "error", "reason": "unknown type ask"})
+            elif self.answers is None:
+                await asyncio.sleep(msg.get("ms", 30000) / 1000)
+                await self.send({"v": 1, "type": "answer", "qid": msg["qid"], "ok": False, "by": "timeout"})
+            else:
+                await self.send({"v": 1, "type": "answer", "qid": msg["qid"], "ok": bool(self.answers), "by": "user"})
         else:
             self.shown.append(msg)

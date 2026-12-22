@@ -21,6 +21,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   confirm a18 0 yes|no | resume | stop | bench [native|webview] [n]
   dump                           (debug builds: save the raw accessibility tree to logs/raw-*.json)
   status "Step 2 of 4"           say "text" stream (append to the reply)     notice "text" [ms]
+  ask "Send it?" [ms]            (a question with Allow and Cancel on the phone; the app answers)
   draw circle e9 [label]         draw pointer e22          draw arrow [x y] e14
   draw note 120 700 text         draw note e9 text         draw path 100 100 140 120 180 160 [closed]
   clear [d1 d2]                  (no ids = every drawing)   demo (the docs/08 §12 script)
@@ -192,6 +193,7 @@ class Ids:
         self.f = 0
         self.d = 0
         self.s = 0
+        self.q = 0
 
     def sg(self) -> str:
         self.s += 1
@@ -208,6 +210,10 @@ class Ids:
     def req(self) -> str:
         self.f += 1
         return f"f{self.f}"
+
+    def qid(self) -> str:
+        self.q += 1
+        return f"q{self.q}"
 
 
 def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
@@ -280,6 +286,13 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
         if len(args) > 1 and args[-1].isdigit():
             return {"v": V, "type": "notice", "text": " ".join(args[:-1]), "ms": int(args[-1])}
         return {"v": V, "type": "notice", "text": " ".join(args)}
+    if cmd == "ask":
+        # A question for the user (docs/04): the app shows it with Allow and Cancel and sends `answer`.
+        if not args:
+            raise CommandError("ask takes a text [ms]")
+        if len(args) > 1 and args[-1].isdigit():
+            return {"v": V, "type": "ask", "qid": ids.qid(), "text": " ".join(args[:-1]), "ms": int(args[-1])}
+        return {"v": V, "type": "ask", "qid": ids.qid(), "text": " ".join(args)}
     if cmd == "draw":
         return {"v": V, "type": "draw", "items": [_draw_item(args, ids)]}
     if cmd == "clear":
@@ -376,6 +389,8 @@ def describe(msg: dict, screen: Screen) -> str:
         parts += ["  ~ " + json.dumps(n, ensure_ascii=False) for n in msg.get("chg", [])]
         parts += ["  - " + i for i in msg.get("rm", [])]
         return "\n".join(parts)
+    if t == "answer":
+        return f"answer to {msg.get('qid')}: {'yes' if msg.get('ok') else 'no'} (by {msg.get('by')})"
     if t == "action_result":
         took = (msg.get("t_exec_end_ns", 0) - msg.get("t_recv_ns", 0)) / 1e6
         settle = msg.get("t_next_stable_ns")

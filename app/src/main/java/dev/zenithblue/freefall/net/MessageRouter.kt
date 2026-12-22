@@ -83,6 +83,13 @@ class MessageRouter(private val h: Harness) {
             }
             is Inbound.Clear -> h.overlay.clear(m.dids)
             is Inbound.Confirm -> h.confirm.onController(m.aid, m.i, m.ok)
+            is Inbound.Ask -> thread(name = "ff-ask", isDaemon = true) {
+                h.timeline.add(tRecvNs, "ask", "${m.qid}: the planner asks (${m.text.length} characters)")
+                // One sheet at a time: while an action waits for its review, the answer is no.
+                val outcome = h.ask.ask(m.text, m.ms.toLong(), busy = h.confirm.active)
+                broadcast(Protocol.answer(m.qid, outcome.ok, outcome.by))
+                h.timeline.add("ask", "${m.qid}: ${if (outcome.ok) "yes" else "no"} (${outcome.by})")
+            }
             Inbound.Resume -> {
                 // A refused resume is answered by repeating the current state of the agent.
                 if (h.arbiter.resumeByController()) {
@@ -93,7 +100,10 @@ class MessageRouter(private val h: Harness) {
                     broadcast(Protocol.paused("user", h.arbiter.lastUserActivity))
                 }
             }
-            Inbound.Stop -> h.arbiter.stop("controller")
+            Inbound.Stop -> {
+                h.ask.cancel()
+                h.arbiter.stop("controller")
+            }
             is Inbound.BenchStart -> startBench(m)
             is Inbound.Subgoal -> {
                 // Work for the on-device executor, from a planner or from a test client.

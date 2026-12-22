@@ -25,6 +25,9 @@ What goes where:
   action_result           ->   computer.command.results
   paused, stopped         ->   computer.input.nack
   say, status, notice     <-   say, computer.label.updated, error
+  ask                     <-   confirm.request
+  answer                  ->   confirm.reply
+  draw, clear             <-   drawing lines (box, arrow, label, step, point, ...)
 
 Needs the 'websockets' package and nothing else.
 """
@@ -83,6 +86,9 @@ VERB_ALIASES = {
     "write": "type",
 }
 STRING_VERBS = {"type", "say", "done", "note", "open", "point"}
+# Lines that draw on the screen and never act (the brain's `x-draw`).
+DRAW_VERBS = {"box", "highlight", "circle", "ellipse", "arrow", "line", "stroke", "step", "label", "card", "text",
+              "pen", "marker", "erase", "clear", "answer"}
 _NUM = r"-?\d+(?:\.\d+)?"
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
 
@@ -141,7 +147,10 @@ def parse_line(line: str) -> Line:
             raise Unsupported("ink without a shape")
         verb, rest = sub.group(1).lower(), sub.group(2).strip()
 
-    if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
+    if verb in DRAW_VERBS or (verb == "point" and re.match(rf"#\d|{_NUM}", rest)):
+        return Line("draw", {"shape": verb, **parse_draw(rest)}, raw)
+
+    if verb == "focus" or (verb in {"press", "click", "type"} and rest.startswith("#")):
         em = _ELEMENT.match(rest)
         if not em:
             raise Unsupported(f"{verb} needs #N")
@@ -150,8 +159,6 @@ def parse_line(line: str) -> Line:
             tail = tail[1:].strip()
         if verb == "type":
             return Line("el_type", {"n": n, "text": unquote(tail)}, raw)
-        if verb == "point":
-            return Line("el_point", {"n": n, "label": unquote(tail) if tail else ""}, raw)
         return Line("el_focus" if verb == "focus" else "el_press", {"n": n}, raw)
 
     if verb in STRING_VERBS and not (verb == "point" and re.match(_NUM, rest)):
@@ -191,6 +198,30 @@ def parse_line(line: str) -> Line:
     if verb in {"hold", "release", "inspect", "copy", "task"}:
         return Line(verb, {"rest": rest}, raw)
     return Line(verb, {"rest": rest}, raw)
+
+
+def parse_draw(rest: str) -> dict[str, Any]:
+    """The parts of a drawing line after its verb: numbers, an element number, the quoted
+    text, and the options the phone has a use for (`@id`, `keep`). Colours, widths, speeds
+    and icons are read and dropped."""
+    text = None
+    m = re.search(r"""(["'])((?:\\.|(?!\1).)*)\1""", rest, re.S)
+    if m:
+        text = unquote(m.group(0))
+        rest = rest[: m.start()] + " " + rest[m.end():]
+    out: dict[str, Any] = {"nums": [], "n": None, "text": text, "id": None, "keep": False}
+    for token in re.split(r"[\s,]+", rest):
+        if not token:
+            continue
+        if re.fullmatch(_NUM, token):
+            out["nums"].append(round(float(token)))
+        elif re.fullmatch(r"#\d{1,6}", token):
+            out["n"] = int(token[1:])
+        elif re.fullmatch(r"@[A-Za-z0-9_-]{1,24}", token):
+            out["id"] = token[1:]
+        elif token.lower() == "keep":
+            out["keep"] = True
+    return out
 
 
 # --------------------------------------------------------------------------- elements
@@ -371,9 +402,103 @@ def actions_for(line: Line, item: dict, tables: dict[str, dict[int, str]], width
         return [{"open_app": text}]
     if v == "wait":
         return [{"wait": {"ms": max(0, min(10_000, a["ms"]))}}] if a["ms"] > 0 else []
-    if v in {"move", "inspect", "say", "done", "note", "task"}:
-        return []  # no pointer to move; the rest is the brain's own business
+    if v in {"move", "inspect", "say", "done", "note", "task", "draw"}:
+        return []  # no pointer to move; drawings go another way; the rest is the brain's own business
     raise Unsupported(f"a phone has no '{v}'")
+
+
+FADE_MS = 6000  # a drawing without `keep` goes away by itself, as on the brain's own clients
+NOTE_CHARS = 120
+SAY_CHARS = 600
+
+
+def drawing_for(line: Line, item: dict, tables: dict[str, dict[int, str]], width: int, height: int, did: str) -> tuple[str, Any]:
+    """A drawing line of the brain as a message for the app.
+
+    Returns ("draw", items), ("clear", dids or None), ("say", text) or ("none", None).
+    The app has five kinds (docs/04): circle, arrow, note, pointer, path. Outlines of every
+    shape become its circle, every text a note, every stroke a path.
+    """
+    a = line.args
+    shape, nums, text = a["shape"], a["nums"], (a["text"] or "")
+    did = a["id"] or did
+    ms = 0 if a["keep"] else FADE_MS
+
+    def point(x: int, y: int) -> dict:
+        return {"x": _grid(x, width), "y": _grid(y, height)}
+
+    anchor: dict[str, Any] = {}
+    if a["n"] is not None:
+        ref = item.get("element") if isinstance(item.get("element"), dict) else {}
+        table = tables.get(str(ref.get("table")))
+        node_id = table.get(ref.get("n", a["n"])) if table else None
+        if node_id is None:
+            raise Unsupported("that element table is gone", "stale_target")
+        anchor = {"target": node_id}
+
+    def base(kind: str, **more: Any) -> dict:
+        return {"did": did, "kind": kind, **more, **({"ms": ms} if ms else {})}
+
+    def need(count: int) -> None:
+        if not anchor and len(nums) < count:
+            raise Unsupported(f"{shape} needs a place")
+
+    if shape == "clear":
+        return "clear", None
+    if shape == "erase":
+        return ("clear", [a["id"]]) if a["id"] else ("none", None)
+    if shape == "answer":
+        return ("say", text[:SAY_CHARS]) if text.strip() else ("none", None)
+    if shape in {"box", "highlight", "ellipse", "circle"}:
+        need(3 if shape == "circle" else 4)
+        if not anchor:
+            cx, cy = (nums[0], nums[1]) if shape == "circle" else (nums[0] + nums[2] // 2, nums[1] + nums[3] // 2)
+            anchor = {"at": point(cx, cy)}
+        return "draw", [base("circle", **anchor, **({"label": text[:NOTE_CHARS]} if text else {}))]
+    if shape == "arrow":
+        need(4)
+        if not anchor:
+            anchor = {"from": point(nums[0], nums[1]), "at": point(nums[2], nums[3])}
+        items = [base("arrow", **anchor)]
+        if text:
+            where = {"target": anchor["target"]} if "target" in anchor else {"at": anchor["at"]}
+            items.append({**base("note", **where, text=text[:NOTE_CHARS]), "did": did + ".t"})
+        return "draw", items
+    if shape == "point":
+        need(2)
+        if not anchor:
+            anchor = {"at": point(nums[0], nums[1])}
+        items = [base("pointer", **anchor)]
+        if text:
+            items.append({**base("note", **anchor, text=text[:NOTE_CHARS]), "did": did + ".t"})
+        return "draw", items
+    if shape == "step":
+        if not nums:
+            raise Unsupported("step needs its number")
+        k, nums = nums[0], nums[1:]
+        need(2)
+        if not anchor:
+            anchor = {"at": point(nums[0], nums[1])}
+        return "draw", [base("note", **anchor, text=(f"{k}. {text}" if text else str(k))[:NOTE_CHARS])]
+    if shape in {"label", "card", "text"}:
+        need(2)
+        if not text.strip():
+            raise Unsupported(f"{shape} needs text")
+        if not anchor:
+            anchor = {"at": point(nums[0], nums[1])}
+        return "draw", [base("note", **anchor, text=" ".join(text.split())[:NOTE_CHARS])]
+    if shape in {"line", "stroke", "pen", "marker"}:
+        if len(nums) < 4:
+            raise Unsupported(f"{shape} needs at least two points")
+        if shape in {"pen", "marker"}:  # a start, then moves relative to the point before
+            pts, (x, y) = [(nums[0], nums[1])], (nums[0], nums[1])
+            for dx, dy in zip(nums[2::2], nums[3::2]):
+                x, y = x + dx, y + dy
+                pts.append((x, y))
+        else:
+            pts = list(zip(nums[0::2], nums[1::2]))
+        return "draw", [base("path", pts=[[_grid(x, width), _grid(y, height)] for x, y in pts[:200]])]
+    raise Unsupported(f"a phone cannot draw '{shape}'")
 
 
 def type_action(text: str, node_id: str | None) -> dict:
@@ -456,6 +581,8 @@ class Bridge:
         self.session: dict = {}
         self.finished: asyncio.Future = asyncio.get_running_loop().create_future()
         self.capture_said = False
+        self.asks: dict[str, asyncio.Task] = {}  # the brain's confirm requests that are with the user
+        self.dids = 0
         self.tasks: list[asyncio.Task] = []
         self.log = open(args.log, "a", encoding="utf-8") if getattr(args, "log", None) else None
 
@@ -494,7 +621,8 @@ class Bridge:
             # that is bound to one "app"; here that is the screen the user sees (docs/13).
             "target_app": self.args.target,
             "capture": "app",
-            "capabilities": ["ax.elements"],
+            # draw: the brain may mark up the screen (the app's `draw`), in every mode.
+            "capabilities": ["ax.elements", "draw"],
             "platform": self.args.platform,
         }
         return data
@@ -535,6 +663,15 @@ class Bridge:
             await self.to_brain("computer.input.nack", scope="escape", cmd_ids=sorted(self.running), released=[])
         elif t == "reset_memory":
             await self.to_brain("memory.set", text="")
+        elif t == "answer":
+            # Only a press of Allow by the user is a yes; a timeout or a busy phone is a no.
+            await self.answer(str(msg.get("qid")), msg.get("ok") is True and msg.get("by") == "user")
+        elif t == "draw_closed":
+            await self.to_brain("draw.event", kind="dismissed", ids=[str(msg.get("did"))[:24]], by="user")
+        elif t == "error" and self.asks:
+            # An app from before `ask` answers "unknown type": nobody was asked, so the answer is no.
+            for qid in list(self.asks):
+                await self.answer(qid, False)
 
     async def request(self, text: str) -> None:
         """A request of the user. The brain plans from the newest frame, so it gets one first."""
@@ -545,6 +682,23 @@ class Bridge:
                 self.finished.set_result("stopped")
             return
         await self.to_brain("input.text.append", text=text)
+
+    async def answer(self, qid: str, approved: bool) -> None:
+        """Passes the answer to a confirm request on, once."""
+        watchdog = self.asks.pop(qid, None)
+        if watchdog is None:
+            return
+        if watchdog is not asyncio.current_task():
+            watchdog.cancel()
+        await self.to_brain("confirm.reply", confirm_id=qid, approved=approved)
+        self.out(f"confirm request answered {'yes' if approved else 'no'}")
+
+    async def ask(self, qid: str, summary: str, seconds: float) -> None:
+        """A confirm request of the brain, as a question on the phone. No answer in time is a no."""
+        ms = int(max(3.0, min(120.0, seconds)) * 1000)
+        await self.to_app("ask", qid=qid, text=("Allow this? " + " ".join(summary.split()))[:200], ms=ms)
+        await asyncio.sleep(ms / 1000 + 3)
+        await self.answer(qid, False)
 
     async def frame(self) -> dict | None:
         self.req += 1
@@ -624,10 +778,14 @@ class Bridge:
             # "Listening" is the brain's resting label; the phone has no open microphone.
             await self.to_app("status", text="" if label in ("Listening", "Idle") else label[:80])
         elif t == "confirm.request":
-            # This client cannot ask the user, and the brain's rule for that is: answer no.
-            await self.to_brain("confirm.reply", confirm_id=d.get("confirm_id"), approved=False)
-            await self.to_app("notice", text=("Not done, it needs your yes: " + str(d.get("summary") or ""))[:160], ms=20000)
-            self.out(f"confirm request answered no: {d.get('summary')}")
+            # The user answers on the phone (the app's `ask`); the bridge never says yes itself.
+            qid = str(d.get("confirm_id"))
+            self.out(f"confirm request: {d.get('summary')}")
+            try:
+                seconds = float(d.get("countdown_s") or 30)
+            except (TypeError, ValueError):
+                seconds = 30.0
+            self.asks[qid] = asyncio.create_task(self.ask(qid, str(d.get("summary") or ""), seconds))
         elif t == "task.updated":
             state = d.get("state")
             self.out(f"task {state}: {d.get('title')}")
@@ -648,6 +806,9 @@ class Bridge:
         try:
             width, height = self.frame_size
             line = parse_line(str(item.get("line") or ""))
+            if line.verb == "draw":
+                await self.draw(line, item, cmd_id)
+                return
             actions = actions_for(line, item, self.tables, width, height, android=self.args.platform == "android")
             if actions and item.get("mode") == "dry-run":
                 actions = []  # planned, shown in the brain's log, never done
@@ -688,8 +849,28 @@ class Bridge:
         # The brain waits for a frame that shows what the command did, changed screen or not.
         await self.push()
 
+    async def draw(self, line: Line, item: dict, cmd_id: str) -> None:
+        """A drawing line: shown by the app, never an action, and no new frame is needed after it."""
+        width, height = self.frame_size
+        self.dids += 1
+        try:
+            kind, what = drawing_for(line, item, self.tables, width, height, f"b{self.dids}")
+        except Unsupported as e:
+            error = f"{e.code}: {e}" if e.code == "bad_command" else e.code
+            await self.to_brain("computer.command.results", results=[{"cmd_id": cmd_id, "ok": False, "at": round(self.now(), 4), "error": error}])
+            return
+        if kind == "draw":
+            await self.to_app("draw", items=what)
+        elif kind == "clear":
+            await (self.to_app("clear", dids=what) if what else self.to_app("clear"))
+        elif kind == "say":
+            await self.to_app("say", text=what)
+        result = {"cmd_id": cmd_id, "ok": True, "at": round(self.now(), 4), "observed": {"via": "overlay"}}
+        await self.to_brain("computer.command.results", results=[result])
+        self.out(f"ok  {item.get('line')}")
+
     def close(self) -> None:
-        for task in self.tasks:
+        for task in list(self.asks.values()) + self.tasks:
             task.cancel()
         if self.log:
             self.log.close()
@@ -799,7 +980,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--token", help="refuse an app whose hello carries another token")
     p.add_argument("--brain", default=DEFAULT_BRAIN, help=f"the brain's session address (default {DEFAULT_BRAIN})")
     p.add_argument("--mode", choices=["background", "dry-run"], default="background", help="dry-run: the brain plans, nothing is done on the phone")
-    p.add_argument("--platform", choices=["macos", "windows", "linux"], default="macos", help="which computer the brain should think it plans for")
+    p.add_argument("--platform", choices=["android", "macos", "windows", "linux"], default="android",
+                   help="what the brain plans for. android needs the brain of brain/setup.sh; an unchanged brain knows only the three computers")
     p.add_argument("--target", default="Phone", help="the name the brain gets for what it works in")
     p.add_argument("--frame-side", type=int, default=DEFAULT_FRAME_SIDE, help="longest side of the screenshots, in pixels")
     p.add_argument("--text", help="send this one request, leave when the brain has finished it")
