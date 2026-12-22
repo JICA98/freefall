@@ -58,6 +58,10 @@ GRID = 1000  # the app's coordinates: 0-1000 on both axes
 DEFAULT_BRAIN = "ws://127.0.0.1:8765/v1/session"
 DEFAULT_PORT = 8766  # the brain and tools/controller.py both default to 8765
 DEFAULT_FRAME_SIDE = 672
+MAX_STEP_TEXT = 200  # a `do` step, as the brain allows it
+# How long the model on the phone gets for one step. The brain waits 150 s for the answer to a
+# `do` line (patch 0002); the bridge takes the step back before that.
+STEP_SECONDS = 120.0
 
 
 class Unsupported(ValueError):
@@ -165,6 +169,14 @@ def parse_line(line: str) -> Line:
         if rest.startswith(":"):
             rest = rest[1:].strip()
         return Line(verb, {"text": unquote(rest)}, raw)
+
+    if verb == "do":  # a step for the model on the phone (brain patch 0002)
+        if rest.startswith(":"):
+            rest = rest[1:].strip()
+        text = " ".join(unquote(rest).split())
+        if not text:
+            raise Unsupported("do needs a step")
+        return Line("do", {"text": text[:MAX_STEP_TEXT]}, raw)
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
     if verb in {"move", "double"}:
@@ -534,6 +546,32 @@ def brain_error(result: dict, action: dict) -> str:
     return ERRORS.get(err, err)
 
 
+def step_error(end: dict) -> str | None:
+    """How a step for the phone's model ended (`exec_end`), as the `error` of its `do` line.
+
+    None: the model said the step is finished. `step_not_done` lets the planner go on from the
+    next screenshot; a stop by the user is a stop, as for any other line. The reason is the
+    phone model's own text or the app's error word, cut short and made one line: it is shown
+    to the planner, which treats it as untrusted like everything read from the phone.
+    """
+    result, text = str(end.get("result") or ""), str(end.get("text") or "")
+    if result == "done":
+        return None
+    if result == "stopped" or (result == "failed" and text in ("stopped", "paused", "cancelled_by_user")):
+        return ERRORS.get(text, ERRORS["stopped"])
+    if result == "failed" and text.startswith("blocked:"):
+        why = "the phone's safety gate refused a tap (" + text[len("blocked:"):].strip() + ")"
+    elif result == "escalate":
+        why = text or "the phone's model gave up"
+    elif result == "failed":
+        why = "the app refused an action (" + text + ")"
+    else:
+        why = {"replaced": "another step replaced it", "cancelled": "it took too long", "none": "no model runs on the phone now",
+               "timeout": "it took too long"}.get(result, result or "no answer")
+    why = "".join(ch for ch in " ".join(why.split()) if ch.isprintable())[:120]
+    return f"step_not_done: {why}"
+
+
 def observed(action: dict | None) -> dict:
     """What the client did, in the brain's list of ways (`x-observed-via`)."""
     if action is None:
@@ -582,6 +620,13 @@ class Bridge:
         self.finished: asyncio.Future = asyncio.get_running_loop().create_future()
         self.capture_said = False
         self.asks: dict[str, asyncio.Task] = {}  # the brain's confirm requests that are with the user
+        # Steps for the model on the phone (`do`): offered to the brain only when the app says
+        # that an executor runs there (hello.executor) and the brain plans for a phone.
+        self.steps = bool(hello.get("executor") is True) and args.platform == "android" and getattr(args, "steps", "auto") != "off"
+        self.step_waits: dict[str, asyncio.Future] = {}  # sg -> how the step ended (an exec_end)
+        self.sgs = 0
+        self.goal = ""  # the user's request the steps belong to
+        self.executor_down = ""  # why no step can run now (exec_status unavailable)
         self.dids = 0
         self.tasks: list[asyncio.Task] = []
         self.log = open(args.log, "a", encoding="utf-8") if getattr(args, "log", None) else None
@@ -622,7 +667,8 @@ class Bridge:
             "target_app": self.args.target,
             "capture": "app",
             # draw: the brain may mark up the screen (the app's `draw`), in every mode.
-            "capabilities": ["ax.elements", "draw"],
+            # subgoals: the phone has a model of its own for small steps (`do "step"`).
+            "capabilities": ["ax.elements", "draw"] + (["subgoals"] if self.steps else []),
             "platform": self.args.platform,
         }
         return data
@@ -658,9 +704,25 @@ class Bridge:
                 # In a task of its own: the request waits for a frame, and this is the reader.
                 self.tasks.append(asyncio.create_task(self.request(text.strip())))
         elif t == "paused" and msg.get("by") == "user":
+            # The user took the phone: a step that is with the phone's model must not go on
+            # when they let go again, since the planner does not wait for it any more.
+            self.end_steps({"result": "failed", "text": "paused"})
             await self.to_brain("computer.input.nack", scope="user-input", cmd_ids=sorted(self.running), released=[])
         elif t == "stopped":
+            self.end_steps({"result": "stopped"})
             await self.to_brain("computer.input.nack", scope="escape", cmd_ids=sorted(self.running), released=[])
+        elif t == "exec_end":
+            fut = self.step_waits.get(str(msg.get("sg")))
+            if fut and not fut.done():
+                fut.set_result(msg)
+        elif t == "exec_status":
+            state = msg.get("state")
+            self.executor_down = str(msg.get("detail") or "not available")[:120] if state == "unavailable" else ""
+            if state == "unavailable":
+                self.end_steps({"result": "none"})
+        elif t == "error" and self.step_waits and str(msg.get("reason") or "").startswith("subgoal"):
+            # "subgoal: no on-device executor runs on this phone": nothing was started.
+            self.end_steps({"result": "none"})
         elif t == "reset_memory":
             await self.to_brain("memory.set", text="")
         elif t == "answer":
@@ -681,7 +743,43 @@ class Bridge:
             if not self.finished.done() and self.args.text:
                 self.finished.set_result("stopped")
             return
+        self.goal = text
         await self.to_brain("input.text.append", text=text)
+
+    def end_steps(self, how: dict) -> None:
+        """Ends the wait for every step that is with the phone's model."""
+        for fut in self.step_waits.values():
+            if not fut.done():
+                fut.set_result(how)
+
+    async def step(self, text: str) -> str | None:
+        """A `do` line: hands one step to the model on the phone and waits for how it ends.
+
+        Returns the error for the brain, or None when that model said the step is finished.
+        The taps are the phone's: every one of them goes through the app's own safety gate,
+        which asks the user where it has to.
+        """
+        if not self.steps:
+            return "bad_command: this phone has no model for steps"
+        if self.executor_down:
+            return step_error({"result": "none"})
+        self.sgs += 1
+        sg = f"g{self.sgs}"
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.step_waits[sg] = fut
+        try:
+            await self.to_app("subgoal", sg=sg, subgoal=text, goal=(self.goal or text)[:500])
+            try:
+                end = await asyncio.wait_for(asyncio.shield(fut), getattr(self.args, "step_seconds", None) or STEP_SECONDS)
+            except asyncio.TimeoutError:
+                end = {"result": "timeout"}
+            if end.get("type") != "exec_end":
+                # Not the executor's own word: it may still be at work. Take the step back.
+                await self.to_app("subgoal_cancel", sg=sg)
+        finally:
+            self.step_waits.pop(sg, None)
+        self.out(f"step {sg} ended: {end.get('result')}" + (f" after {end.get('steps')} step(s)" if end.get("steps") is not None else ""))
+        return step_error(end)
 
     async def answer(self, qid: str, approved: bool) -> None:
         """Passes the answer to a confirm request on, once."""
@@ -809,9 +907,16 @@ class Bridge:
             if line.verb == "draw":
                 await self.draw(line, item, cmd_id)
                 return
-            actions = actions_for(line, item, self.tables, width, height, android=self.args.platform == "android")
-            if actions and item.get("mode") == "dry-run":
-                actions = []  # planned, shown in the brain's log, never done
+            dry = item.get("mode") == "dry-run"  # planned, shown in the brain's log, never done
+            if line.verb == "do":
+                actions: list[dict] = []
+                if not dry:
+                    error = await self.step(line.args["text"])
+                    last = {"do": line.args["text"]} if error is None else None
+            else:
+                actions = actions_for(line, item, self.tables, width, height, android=self.args.platform == "android")
+            if dry:
+                actions = []
             if actions:
                 ref = item.get("element") if isinstance(item.get("element"), dict) else {}
                 seq = self.table_seq.get(str(ref.get("table")), self.screen.seq)
@@ -982,6 +1087,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=["background", "dry-run"], default="background", help="dry-run: the brain plans, nothing is done on the phone")
     p.add_argument("--platform", choices=["android", "macos", "windows", "linux"], default="android",
                    help="what the brain plans for. android needs the brain of brain/setup.sh; an unchanged brain knows only the three computers")
+    p.add_argument("--steps", choices=["auto", "off"], default="auto",
+                   help="auto: when the phone runs its own model, the planner may hand it small steps (do \"step\"); off: the planner makes every tap")
+    p.add_argument("--step-seconds", type=float, default=STEP_SECONDS,
+                   help=f"how long the phone's model gets for one step (default {STEP_SECONDS:.0f}; the brain itself waits 150 s for the answer)")
     p.add_argument("--target", default="Phone", help="the name the brain gets for what it works in")
     p.add_argument("--frame-side", type=int, default=DEFAULT_FRAME_SIDE, help="longest side of the screenshots, in pixels")
     p.add_argument("--text", help="send this one request, leave when the brain has finished it")

@@ -173,6 +173,8 @@ class Hub:
         # When the last action that can change the screen was answered (see settle).
         self.acted_at = 0.0
         self.on_state: Callable[[], Awaitable[None]] | None = None
+        # When set, every message of the app is also handed to this, as it came (check_bridge).
+        self.tap: Callable[[str], Awaitable[None]] | None = None
 
     # -- connection
 
@@ -188,6 +190,11 @@ class Hub:
             self.connections += 1
             self._record(hello)
             async for raw in ws:
+                if self.tap is not None:
+                    try:
+                        await self.tap(raw)
+                    except Exception:  # noqa: BLE001 - the listener went away; the run goes on
+                        self.tap = None
                 msg = link.receive(raw)
                 if msg is None:
                     continue
@@ -1457,6 +1464,334 @@ async def check_executor(run: Run, ch: Check) -> None:
             f"total {m.get('total_ms')} ms, out {str(m.get('out'))[:80]}")
 
 
+SHEET_RX = r"sheet: cancel, allow \[(\d+),(\d+),(\d+),(\d+)\] \[(\d+),(\d+),(\d+),(\d+)\]"
+
+
+async def check_ask(run: Run, ch: Check) -> None:
+    """docs/13: a planner's question (`ask`) comes up as the sheet with Allow and Cancel, and
+    the app answers it. Only a tap on Allow is a yes."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await hub.ensure_running()
+
+    async def ask(qid: str, ms: int, press: str | None) -> tuple[bool, str]:
+        since, lm = hub.mark(), logcat.mark()
+        await hub.send({"v": V, "type": "ask", "qid": qid, "text": "Allow this? press enter in the search field", "ms": ms})
+        sheet = await logcat.wait(SHEET_RX, lm, 3)
+        if sheet is not None and press:
+            first = 1 if press == "cancel" else 5
+            x1, y1, x2, y2 = (int(sheet.group(i)) for i in range(first, first + 4))
+            await asyncio.sleep(0.4)
+            await adb.ashell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+        elif sheet is not None:
+            await run.shot("ask-sheet")
+        m = await hub.wait(lambda m: m.get("type") == "answer" and m.get("qid") == qid, since, ms / 1000 + 6)
+        if press:
+            await asyncio.sleep(2.2)  # the press was a user touch; let the quiet time pass
+            await hub.ensure_running()
+        return sheet is not None, "no answer" if m is None else f"{'yes' if m.get('ok') is True else 'no'} by {m.get('by')}"
+
+    shown1, nobody = await ask("q1", 3000, None)
+    shown2, allow = await ask("q2", 9000, "allow")
+    shown3, cancel = await ask("q3", 9000, "cancel")
+    decide(
+        ch, shown1 and shown2 and shown3 and (nobody, allow, cancel) == ("no by timeout", "yes by user", "no by user"),
+        f"the sheet was {'shown' if shown1 and shown2 and shown3 else 'NOT shown each time'}; "
+        f"nobody answers within 3 s → {nobody}; Allow pressed → {allow}; Cancel pressed → {cancel}",
+    )
+
+
+async def check_sheets(run: Run, ch: Check) -> None:
+    """docs/13, "Two safety gates": the review sheet of an action and a planner's question share
+    one place on the screen. A question is showing, an action then needs a review, and the user
+    presses Allow on the review. That Allow is the review's: the question must have been
+    answered no ("busy") when its sheet was replaced, and the action must go through."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await hub.ensure_running()
+    if not await run.goto_bench():
+        decide(ch, False, "could not reach the app's benchmark screen through the controller")
+        return
+    send = await run.find_scrolling(text_is("Send"))
+    if send is None:
+        decide(ch, False, "no “Send” button in the benchmark screen's state")
+        return
+    await hub.ensure_running()
+    since, lm = hub.mark(), logcat.mark()
+    await hub.send({"v": V, "type": "ask", "qid": "q9", "text": "Allow this? a question that a review will replace", "ms": 20000})
+    if await logcat.wait(SHEET_RX, lm, 3) is None:
+        decide(ch, False, "the question's sheet did not come up")
+        return
+    node = hub.find(text_is("Send")) or send
+    aid = hub.ids.aid()
+    lm2 = logcat.mark()
+    await hub.send({"v": V, "type": "act", "aid": aid, "seq": hub.screen.seq, "actions": [{"tap": node["id"]}]})
+    need = await hub.wait(lambda m: m.get("type") == "confirm_needed" and m.get("aid") == aid, since, 5)
+    review = await logcat.wait(SHEET_RX, lm2, 2.5) if need is not None else None
+    tapped_at = time.monotonic()
+    if review is not None:
+        x1, y1, x2, y2 = (int(review.group(i)) for i in range(5, 9))  # Allow
+        await adb.ashell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    result = await hub.wait(lambda m: m.get("type") == "action_result" and m.get("aid") == aid, since, 8)
+    clicked = await logcat.wait(r"Send test button clicked", lm2, 2) is not None
+    first = await hub.wait_timed(lambda m: m.get("type") == "answer" and m.get("qid") == "q9", since, 3)
+    await asyncio.sleep(2.2)  # the press was a user touch; let the quiet time pass
+    await hub.ensure_running()
+    answers = [m for _, m in hub.msgs[since:] if m.get("type") == "answer" and m.get("qid") == "q9"]
+    said = "no answer" if first is None else f"{'yes' if first[1].get('ok') is True else 'no'} by {first[1].get('by')}"
+    action = "no answer" if result is None else str(result.get("err") or "ok")
+    good = (
+        need is not None and review is not None and len(answers) == 1 and said == "no by busy"
+        and first is not None and first[0] <= tapped_at and action == "ok" and clicked
+    )
+    decide(
+        ch, good,
+        f"with a question's sheet up, a tap on “Send” raised {'confirm_needed and the review sheet' if review is not None else 'NO review sheet'}; "
+        f"the question was answered {said}"
+        + (f", {'before' if first[0] <= tapped_at else 'only AFTER'} Allow was pressed" if first is not None else "")
+        + f" ({len(answers)} answer(s) in all); Allow on the review sheet → the action answered {action}, button {'clicked' if clicked else 'NOT clicked'}",
+    )
+
+
+BRIDGE_REQUEST = "show me the network settings please"
+# What the brain's scripted offline model "writes", one reply per turn (no key, no network).
+BRIDGE_SCRIPT = 'open "Settings"\n---\ndo "Open Network & internet"\n---\npress home\n---\ndone "finished"\n'
+
+
+def free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+async def port_open(port: int, proc: subprocess.Popen, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and proc.poll() is None:
+        try:
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            return True
+        except OSError:
+            await asyncio.sleep(0.2)
+    return False
+
+
+async def allow_capture(run: Run) -> bool:
+    """Screen capture for this session, the way check_frame gets it: pre-approved through adb,
+    then the app's own button. True when the app shows that it captures."""
+    hub, adb = run.hub, run.adb
+    adb.shell(f"appops set {PKG} PROJECT_MEDIA allow")
+    if not await run.goto_main():
+        return False
+    if hub.find(text_is("Stop screen capture")) is not None:
+        return True
+    button = await run.find_scrolling(text_is("Allow screen capture for this session"), what="Allow screen capture button")
+    if button is None:
+        return False
+    await hub.act({"tap": button["id"]})
+    return await hub.wait_screen(lambda h: h.pkg() == PKG and h.find(text_is("Stop screen capture")) is not None, 8)
+
+
+async def stop_capture(run: Run) -> None:
+    hub = run.hub
+    if not await run.goto_main():
+        return
+    stop = await run.find_scrolling(text_is("Stop screen capture"), what="Stop screen capture button")
+    if stop is not None:
+        await hub.act({"tap": stop["id"]})
+
+
+async def check_bridge(run: Run, ch: Check) -> None:
+    """docs/13, end to end on this device: the brain (with this repository's patches and its
+    scripted offline model, so no key and no hosted model) plans a request, and
+    tools/brain_bridge.py carries it out through the app: an app opened by name, one step
+    handed to the on-device executor (`do`, when the phone runs one), a phone key, done.
+
+    The bridge is the real one, started as its own process. The app stays connected to this
+    script, which passes every message on between the app and the bridge unchanged; what is
+    not exercised is the app dialling the bridge's address itself.
+
+    What passes the check is the path: each line arrived, was carried out or refused in the
+    protocol's words, and the task ended. Whether the small model finished its step is
+    reported, not judged (as in check_executor).
+    """
+    import websockets
+
+    hub, adb = run.hub, run.adb
+    py = run.args.brain_python
+    if not py or not Path(py).is_file():
+        ch.status, ch.detail = UNVERIFIED, "no brain was given (--brain-python, the Python of brain/setup.sh), so no planner ran"
+        return
+    # The brain is started in a folder of its own. abspath, not resolve: the path has to stay
+    # the environment's own python, which is a link to the system's.
+    py = os.path.abspath(py)
+    await hub.ensure_running()
+    # The brain does not plan without a picture. check_frame switched capture off again when it was done.
+    allowed = await allow_capture(run)
+    await hub.ensure_running()
+    since = hub.mark()
+    await hub.send({"v": V, "type": "get_frame", "req": "pre-bridge", "max_side": 320})
+    frame = await hub.wait(lambda m: m.get("type") == "frame" and m.get("req") == "pre-bridge", since, 12)
+    if frame is None or "jpeg_b64" not in frame:
+        ch.status, ch.detail = UNVERIFIED, (
+            f"the app sends no screenshots here ({'no answer' if frame is None else frame.get('err')}; screen capture "
+            f"{'was' if allowed else 'could NOT be'} switched on from the app's button), and the brain does not plan without one"
+        )
+        return
+
+    # A fresh hello: the one from the start of the run is from before the executor's model was installed.
+    before = hub.connections
+    if hub.link is not None:
+        await hub.link.ws.close()
+    deadline = time.monotonic() + 40
+    while (hub.connections == before or hub.link is None) and time.monotonic() < deadline:
+        await asyncio.sleep(0.2)
+    if hub.link is None or hub.hello is None:
+        decide(ch, False, "the app did not connect again after its connection was closed")
+        return
+    has_executor = hub.hello.get("executor") is True
+    await hub.ensure_running()
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+    tmp = run.out / "bridge"
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "script.txt").write_text(BRIDGE_SCRIPT)
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}  # nothing here may reach a hosted model
+    env.update(HOME=str(tmp.resolve()), FREEFALL_FAKE_SCRIPT_FILE=str((tmp / "script.txt").resolve()), PYTHONUNBUFFERED="1")
+    brain_port, bridge_port = free_port(), free_port()
+    procs: list[subprocess.Popen] = []
+    relay: Any = None
+    pump: asyncio.Task | None = None
+    brain_out, bridge_out = open(tmp / "brain.txt", "w"), open(tmp / "bridge.txt", "w")
+    seen = {"target": False}
+    code: int | None = None
+    try:
+        brain = subprocess.Popen(
+            [py, "-m", "freefall", "serve", "--provider", "fake:scripted", "--decider", "local", "--port", str(brain_port)],
+            env=env, cwd=str(tmp), stdout=brain_out, stderr=subprocess.STDOUT,
+        )
+        procs.append(brain)
+        if not await port_open(brain_port, brain, 60):
+            decide(ch, False, "the brain did not start: " + (tmp / "brain.txt").read_text()[-300:])
+            return
+        bridge = subprocess.Popen(
+            [py, str(Path(__file__).with_name("brain_bridge.py")), "--host", "127.0.0.1", "--port", str(bridge_port),
+             "--brain", f"ws://127.0.0.1:{brain_port}/v1/session", "--text", BRIDGE_REQUEST, "--step-seconds", "140",
+             "--log", str(tmp / "bridge.jsonl")],
+            env=env, stdout=bridge_out, stderr=subprocess.STDOUT,
+        )
+        procs.append(bridge)
+        # This script in the app's place on the bridge's socket: the app's hello, then every message both ways.
+        for _ in range(100):
+            try:
+                relay = await websockets.connect(f"ws://127.0.0.1:{bridge_port}", max_size=16 * 2**20)
+                break
+            except OSError:
+                if bridge.poll() is not None:
+                    break
+                await asyncio.sleep(0.3)
+        if relay is None:
+            decide(ch, False, "the bridge did not start: " + (tmp / "bridge.txt").read_text()[-300:])
+            return
+        await relay.send(json.dumps({k: v for k, v in hub.hello.items() if k != "token"}, separators=(",", ":")))
+
+        async def to_app() -> None:
+            async for raw in relay:
+                await hub.link.send(json.loads(raw))  # type: ignore[union-attr]
+
+        async def to_bridge(raw: str) -> None:
+            await relay.send(raw)
+
+        since = hub.mark()
+        hub.tap = to_bridge
+        pump = asyncio.create_task(to_app())
+
+        deadline = time.monotonic() + 420
+        while bridge.poll() is None and time.monotonic() < deadline:
+            seen["target"] = seen["target"] or (
+                hub.pkg() == SETTINGS_PKG and hub.find(lambda n: label(n).lower().startswith("hotspot & tethering")) is not None
+            )
+            await asyncio.sleep(0.5)
+        code = bridge.poll()
+    finally:
+        hub.tap = None
+        if pump is not None:
+            pump.cancel()
+        if relay is not None:
+            await relay.close()
+        for proc in reversed(procs):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        brain_out.close()
+        bridge_out.close()
+
+    await hub.settle()
+    front = hub.pkg()  # what the task left in front, before this check tidies up
+    await stop_capture(run)
+    for line in (tmp / "bridge.txt").read_text().splitlines()[-40:]:
+        log(f"  bridge: {line[:200]}")
+    # What the brain sent and what it was answered, from the bridge's own log.
+    lines: dict[str, str] = {}
+    results: list[tuple[str, bool, str]] = []
+    capabilities: list[str] = []
+    sent_subgoal = cancelled = False
+    try:
+        for raw in (tmp / "bridge.jsonl").read_text().splitlines():
+            entry = json.loads(raw)
+            m = entry.get("msg") or {}
+            if entry.get("dir") == "from_brain" and m.get("type") == "computer.commands":
+                for item in (m.get("data") or {}).get("cmds") or []:
+                    lines[str(item.get("cmd_id"))] = str(item.get("line"))
+            elif entry.get("dir") == "to_brain" and m.get("type") == "computer.command.results":
+                for r in (m.get("data") or {}).get("results") or []:
+                    results.append((lines.get(str(r.get("cmd_id")), "?"), r.get("ok") is True, str(r.get("error") or "")))
+            elif entry.get("dir") == "to_brain" and m.get("type") == "session.create":
+                capabilities = list((m.get("data") or {}).get("capabilities") or [])
+            elif entry.get("dir") == "to_app" and m.get("type") == "subgoal":
+                sent_subgoal = True
+            elif entry.get("dir") == "to_app" and m.get("type") == "subgoal_cancel":
+                cancelled = True
+    except (OSError, json.JSONDecodeError) as e:
+        log(f"  could not read the bridge's log: {e}")
+    steps = [m for _, m in hub.msgs[since:] if m.get("type") == "exec_step" and str(m.get("sg")).startswith("g")]
+    end = next((m for _, m in hub.msgs[since:] if m.get("type") == "exec_end" and str(m.get("sg")).startswith("g")), None)
+    by_line = {line.split(" ")[0]: (ok, err) for line, ok, err in results}
+    wrote = [line for line, _, _ in results]
+    do_ok, do_err = by_line.get("do", (False, "never sent"))
+
+    good = code == 0 and by_line.get("open", (False, ""))[0] and by_line.get("press", (False, ""))[0] and front != SETTINGS_PKG and bool(front)
+    if has_executor:
+        good = (
+            good and "subgoals" in capabilities and sent_subgoal and wrote == ['open "Settings"', 'do "Open Network & internet"', "press home", 'done "finished"']
+            and (do_ok or do_err.startswith("step_not_done")) and (end is not None or cancelled)
+            and (not do_ok or (end is not None and end.get("result") == "done"))
+        )
+        how = (
+            f"the step went to the on-device executor, which made {len(steps)} decision(s) "
+            f"({[str(m.get('out'))[:60] for m in steps]}) and ended it as "
+            f"{'`' + str(end.get('result')) + '`' + (' (' + str(end.get('text'))[:80] + ')' if end.get('text') else '') if end else 'NOTHING within the time (taken back)'}; "
+            f"the brain was answered {'ok' if do_ok else do_err}; the Network & internet page {'came up' if seen['target'] else 'did NOT come up'}"
+        )
+    else:
+        # No executor on this phone: the brain is not offered `do`, reads the line as prose and goes on.
+        good = good and "subgoals" not in capabilities and not sent_subgoal and wrote == ['open "Settings"', "press home", 'done "finished"']
+        how = "this phone runs no executor (hello has no `executor`), so the brain was not offered `do` and took that line as prose"
+    decide(
+        ch, good,
+        f"the brain (patched, scripted offline model) planned “{BRIDGE_REQUEST}” and the bridge ended with exit code {code}; "
+        f"lines the brain sent and their answers: {[(line, 'ok' if ok else err) for line, ok, err in results]}; {how}; "
+        f"at the end {front or 'nothing'} was in front. No real model planned anything here"
+        + (", and an emulator's timings are not a phone's" if getattr(run, "is_emulator", False) else ""),
+    )
+    for m in steps:
+        log(f"  exec_step {m.get('sg')}#{m.get('step')}: prefill {m.get('prefill_ms')} ms, generate {m.get('generate_ms')} ms, total {m.get('total_ms')} ms, out {str(m.get('out'))[:80]}")
+
+
 async def check_stops(run: Run, ch: Check) -> None:
     """docs/08 §11: Stop from the bar, the notification and the tile gives `stopped`; the session stays open."""
     hub, adb, logcat = run.hub, run.adb, run.logcat
@@ -1910,7 +2245,8 @@ async def check_sizes(run: Run, home: Check, keyboard: Check) -> None:
     has_field = await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 8)
     await hub.settle()
     if not Hub.ok(results) or not has_field:
-        decide(keyboard, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared")
+        decide(keyboard, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared (screen: {run.where()})")
+        run.dump_screen("no text field after the tap on the search bar")
         return
     field = hub.find(lambda n: "e" in n.get("f", ""))
     results = await hub.act({"type": {"id": field["id"], "text": "wifi"}})  # type: ignore[index]
@@ -2078,6 +2414,8 @@ async def check_open_by_name(run: Run, ch: Check) -> None:
         return results, shown
 
     exact, shown_exact = await open_named("Settings")
+    if not shown_exact:
+        run.dump_screen("after open_app “Settings”")
     if Hub.err(exact) == "bad_action":
         names = [a.get("name") for a in exact[-1].get("candidates", [])]
         ch.status, ch.detail = UNVERIFIED, f"no single app is called “Settings” on this device (candidates: {names})"
@@ -2647,6 +2985,9 @@ async def main_async(args: argparse.Namespace) -> int:
     web = run.add("webview", "Works with a WebView page: nodes from web content appear in the state", False)
     stop = run.add("stop", "Volume-down twice → `stopped`", True)
     recover = run.add("recover", "(extra) From Stopped, the bar's Start button resumes", False)
+    asked = run.add("ask", "(13) A planner's question shows the sheet: no answer and Cancel are a no, only a tap on Allow is a yes", False)
+    sheets = run.add("sheets", "(13) Allow on an action's review sheet is not a yes to a planner's question that the sheet replaced", False)
+    bridged = run.add("bridge", "(13) The brain plans a request and the bridge carries it out here, with a step for the on-device executor", False)
     executor = run.add("executor", "(09 §3, 10) The on-device executor starts, decides steps from the v1 prompt, reuses the prompt's beginning and logs to bench.csv", False)
 
     code = 0
@@ -2678,6 +3019,9 @@ async def main_async(args: argparse.Namespace) -> int:
                     await run.group("Dump tour", [], lambda: dump_tour(run), 420)
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
                 await run.group("On-device executor", [executor], lambda: check_executor(run, executor), 1800)
+                await run.group("Planner's question", [asked], lambda: check_ask(run, asked), 90)
+                await run.group("Question and review", [sheets], lambda: check_sheets(run, sheets), 90)
+                await run.group("Brain bridge", [bridged], lambda: check_bridge(run, bridged), 640)
                 if args.ui_shots:
                     for mode in ("light", "dark"):
                         log(f"\n== Screenshots for docs/ui ({mode})")
@@ -2729,6 +3073,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--no-fail", action="store_true", help="exit 0 even when a must check did not pass")
     p.add_argument("--dump-tour", action="store_true", help="also walk through a number of screens and print the tree behind each (inputs for the prompt's golden tests)")
     p.add_argument("--exec-model", default=None, help="a GGUF file to start the on-device executor with: the model of docs/10, or a small stand-in (see check_executor)")
+    p.add_argument("--brain-python", default=None, help="the Python of the planner brain (brain/.venv/bin/python after brain/setup.sh), for the bridge check of docs/13")
     p.add_argument("--ui-shots", action="store_true", help="also take the screenshots for docs/ui (light and dark) into <out>/ui")
     p.add_argument("--print-shots", action="store_true", help="print those screenshots into the log, scaled down (needs Pillow)")
     args = p.parse_args(argv)

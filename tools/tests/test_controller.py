@@ -157,6 +157,15 @@ class ExecutorCommandsTest(unittest.TestCase):
             self.assertIn(part, text)
         self.assertIn("refused", c.describe({**step, "ok": False}, screen))
         self.assertIn("ready", c.describe({"type": "exec_status", "state": "ready", "detail": "4 threads", "model": "m"}, screen))
+        end = c.describe({"type": "exec_end", "sg": "s1", "result": "escalate", "text": "no such switch", "steps": 3}, screen)
+        self.assertEqual("executor ended s1 after 3 step(s), escalate: no such switch", end)
+
+    def test_a_subgoal_can_be_taken_back(self):
+        ids = c.Ids()
+        self.assertEqual({"v": 1, "type": "subgoal_cancel", "sg": "s3"}, c.parse_command("subgoal_cancel s3", ids))
+        self.assertEqual({"v": 1, "type": "subgoal_cancel", "sg": ""}, c.parse_command("subgoal_cancel", ids))
+        with self.assertRaises(c.CommandError):
+            c.parse_command("subgoal_cancel s3 s4", ids)
 
 
 class ScreenTest(unittest.TestCase):

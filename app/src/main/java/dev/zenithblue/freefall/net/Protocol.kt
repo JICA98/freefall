@@ -59,6 +59,9 @@ sealed class Inbound {
     /** Work for the on-device executor (docs/09 §3): passed on to it as it came. */
     data class Subgoal(val sg: String, val subgoal: String, val goal: String) : Inbound()
 
+    /** The controller takes a subgoal back; an empty [sg] means whichever is in work. */
+    data class SubgoalCancel(val sg: String) : Inbound()
+
     /** The on-device executor reports one step it decided. [json] is the message as it came. */
     data class ExecStep(
         val sg: String,
@@ -76,6 +79,9 @@ sealed class Inbound {
         val json: String,
     ) : Inbound()
 
+    /** The on-device executor says that a subgoal is over, and how (docs/04). */
+    data class ExecEnd(val sg: String, val result: String, val text: String, val steps: Int) : Inbound()
+
     /** The on-device executor says how it is doing: loading, ready, unavailable. */
     data class ExecStatus(val state: String, val detail: String, val model: String, val json: String) : Inbound()
     data class Invalid(val reason: String) : Inbound()
@@ -87,11 +93,13 @@ object Protocol {
     const val DEFAULT_FRAME_SIDE = 672
     const val MAX_SAY = 600
     const val MAX_SUBGOAL = 500
+    const val MAX_EXEC_TEXT = 200
+    val EXEC_ENDS = setOf("done", "escalate", "failed", "replaced", "cancelled", "stopped")
     const val DEFAULT_NOTICE_MS = 20_000
 
     // ---- app -> controller -------------------------------------------------------------
 
-    fun hello(device: String, app: String, w: Int, h: Int, token: String, instructions: String = ""): String = msg("hello") {
+    fun hello(device: String, app: String, w: Int, h: Int, token: String, instructions: String = "", executor: Boolean = false): String = msg("hello") {
         put("device", device)
         put("app", app)
         put("w", w)
@@ -99,6 +107,16 @@ object Protocol {
         put("token", token)
         // The user's custom instructions (docs/08 §8), left out when there are none.
         if (instructions.isNotEmpty()) put("instructions", instructions)
+        // An on-device executor runs with this session (docs/09 §3): `subgoal` has someone to go to.
+        if (executor) put("executor", true)
+    }
+
+    /** The executor's `exec_end`, as the app passes it on to the controller. */
+    fun execEnd(sg: String, result: String, text: String, steps: Int): String = msg("exec_end") {
+        put("sg", sg)
+        put("result", result)
+        put("text", text)
+        put("steps", steps)
     }
 
     // ---- the command bar and the drawings (docs/08 §6) ----------------------------------
@@ -384,6 +402,7 @@ object Protocol {
                     goal = (string(obj["goal"])?.trim().orEmpty()).take(MAX_SUBGOAL),
                 )
             }
+            "subgoal_cancel" -> Inbound.SubgoalCancel((string(obj["sg"]) ?: "").take(64))
             "exec_step" -> Inbound.ExecStep(
                 sg = (string(obj["sg"]) ?: "").take(64),
                 step = int(obj["step"]) ?: 0,
@@ -399,6 +418,16 @@ object Protocol {
                 ok = (obj["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false,
                 json = text,
             )
+            "exec_end" -> {
+                val result = string(obj["result"]) ?: return Inbound.Invalid("exec_end needs result")
+                if (result !in EXEC_ENDS) return Inbound.Invalid("exec_end: unknown result")
+                Inbound.ExecEnd(
+                    sg = (string(obj["sg"]) ?: "").take(64),
+                    result = result,
+                    text = (string(obj["text"]) ?: "").take(MAX_EXEC_TEXT),
+                    steps = (int(obj["steps"]) ?: 0).coerceIn(0, 1000),
+                )
+            }
             "exec_status" -> Inbound.ExecStatus(
                 state = (string(obj["state"]) ?: return Inbound.Invalid("exec_status needs state")).take(24),
                 detail = (string(obj["detail"]) ?: "").take(300),
@@ -414,6 +443,11 @@ object Protocol {
         put("sg", sg)
         put("subgoal", subgoal)
         put("goal", goal.ifEmpty { subgoal })
+    }
+
+    /** A cancelled subgoal as the app passes it to the on-device executor. */
+    fun subgoalCancel(sg: String): String = msg("subgoal_cancel") {
+        put("sg", sg)
     }
 
     private fun double(el: JsonElement?): Double = (el as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull() ?: 0.0

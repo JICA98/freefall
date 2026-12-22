@@ -154,6 +154,11 @@ jobs:
       - name: Install what the test script needs (Pillow only scales the UI screenshots down)
         run: python -m pip install websockets pillow
 
+      # The planner brain with this repository's patches, for the bridge check (docs/13). It
+      # plans with its scripted offline model: no key, no hosted model.
+      - name: Install the planner brain
+        run: brain/setup.sh
+
       # The executor's own model (docs/10), 812 MB from Hugging Face, kept between runs. When it
       # cannot be fetched, a 1 MB stand-in still shows that the executor's process, JNI and logging work.
       - name: Keep the executor's model between runs
@@ -193,7 +198,7 @@ jobs:
           disable-animations: true
           script: |
             adb shell settings put global hide_error_dialogs 1
-            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --exec-model "$(ls models/ff-exec-q35-08b-v2-Q8_0.gguf 2>/dev/null || echo models/stand-in.gguf)" --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
+            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --exec-model "$(ls models/ff-exec-q35-08b-v2-Q8_0.gguf 2>/dev/null || echo models/stand-in.gguf)" --brain-python brain/.venv/bin/python --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
 
       - name: Upload the reports, logs and screenshots
         if: always()

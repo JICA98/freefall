@@ -157,9 +157,14 @@ class ExecutorLoopTest {
         assertEquals("""[{"done":"Dark theme is on"}]""", actions(done).toString())
         engine.prompts.poll(1, TimeUnit.SECONDS)
         assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"tap":"e2"}],"pkg""""))
-        // After done the subgoal is over: its result is reported, and nothing more is asked.
+        // After done the subgoal is over: its result is reported, then its end, and nothing more is asked.
         l.onMessage(result(done["aid"]!!.jsonPrimitive.content))
         next("exec_step")
+        val end = next("exec_end")
+        assertEquals("s1", end["sg"]!!.jsonPrimitive.content)
+        assertEquals("done", end["result"]!!.jsonPrimitive.content)
+        assertEquals("Dark theme is on", end["text"]!!.jsonPrimitive.content)
+        assertEquals(2, end["steps"]!!.jsonPrimitive.content.toInt())
         l.onMessage(state(9))
         nothingSent()
     }
@@ -193,6 +198,9 @@ class ExecutorLoopTest {
         // escalate ends the subgoal
         l.onMessage(result(first["aid"]!!.jsonPrimitive.content))
         next("exec_step")
+        val end = next("exec_end")
+        assertEquals("escalate", end["result"]!!.jsonPrimitive.content)
+        assertTrue(end["text"]!!.jsonPrimitive.content.startsWith("model output:"))
         nothingSent()
 
         l.onMessage(subgoal(sg = "s2"))
@@ -229,6 +237,7 @@ class ExecutorLoopTest {
         l.onMessage(subgoal())
         next("get_state")
         l.onMessage("""{"v":1,"type":"stopped","by":"user"}""")
+        assertEquals("stopped", next("exec_end")["result"]!!.jsonPrimitive.content)
         l.onMessage("""{"v":1,"type":"resumed","t_ns":2}""")
         l.onMessage(state(7))
         nothingSent()
@@ -243,6 +252,9 @@ class ExecutorLoopTest {
         l.onMessage(state(7))
         val old = next("act")["aid"]!!.jsonPrimitive.content
         l.onMessage(subgoal("Search for wifi", "s2"))
+        val replaced = next("exec_end")
+        assertEquals("s1", replaced["sg"]!!.jsonPrimitive.content)
+        assertEquals("replaced", replaced["result"]!!.jsonPrimitive.content)
         next("get_state")
         l.onMessage(result(old))          // belongs to the subgoal that was replaced
         l.onMessage(state(8))
@@ -279,7 +291,50 @@ class ExecutorLoopTest {
         val aid = next("act")["aid"]!!.jsonPrimitive.content
         l.onMessage(result(aid, ok = false, err = "cancelled_by_user"))
         next("exec_step")
+        val end = next("exec_end")
+        assertEquals("failed", end["result"]!!.jsonPrimitive.content)
+        assertEquals("cancelled_by_user", end["text"]!!.jsonPrimitive.content)
         l.onMessage(state(8))
+        nothingSent()
+    }
+
+    @Test
+    fun theLoopsOwnGivingUpEndsTheSubgoalAsAnEscalate() {
+        val engine = FakeEngine()
+        engine.next = ExecResult.TOO_LONG
+        val l = start(engine)
+        l.onMessage(subgoal())
+        next("get_state")
+        l.onMessage(state(7))
+        val act = next("act")
+        l.onMessage(result(act["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        val end = next("exec_end")
+        assertEquals("escalate", end["result"]!!.jsonPrimitive.content)
+        assertTrue(end["text"]!!.jsonPrimitive.content.contains("does not fit"))
+        assertEquals(1, end["steps"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun aSubgoalTakenBackStopsTheModelAndIsReportedOnce() {
+        val engine = FakeEngine("""{"a":[{"tap":"e2"}]}""")
+        val l = start(engine)
+        l.onMessage(subgoal())
+        next("get_state")
+        l.onMessage(state(7))
+        val aid = next("act")["aid"]!!.jsonPrimitive.content
+        // Another subgoal's name takes nothing back.
+        l.onMessage("""{"v":1,"type":"subgoal_cancel","sg":"s9"}""")
+        nothingSent()
+        l.onMessage("""{"v":1,"type":"subgoal_cancel","sg":"s1"}""")
+        val end = next("exec_end")
+        assertEquals("cancelled", end["result"]!!.jsonPrimitive.content)
+        assertEquals("s1", end["sg"]!!.jsonPrimitive.content)
+        assertTrue(engine.cancels >= 1)
+        // The answer to its last action and the next screen are for nobody now.
+        l.onMessage(result(aid))
+        l.onMessage(state(8))
+        l.onMessage("""{"v":1,"type":"subgoal_cancel"}""")
         nothingSent()
     }
 

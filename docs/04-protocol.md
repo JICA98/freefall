@@ -6,7 +6,7 @@ Transport: WebSocket, compact JSON, one message per frame. Every message has `v:
 ```json
 {"v":1,"type":"hello","device":"Pixel 8 / API 35","app":"0.1.0","w":1080,"h":2400,"token":"<from settings>"}
 ```
-`hello` also carries `"instructions":"…"` when the user wrote custom instructions in Settings (at most 2,000 characters); the key is left out when there are none.
+`hello` also carries `"instructions":"…"` when the user wrote custom instructions in Settings (at most 2,000 characters); the key is left out when there are none. It carries `"executor":true` when an on-device executor runs with this session (the setting allows one and its model is installed), so a planner knows that a `subgoal` has someone to go to; the key is left out otherwise.
 
 **Full state**
 ```json
@@ -146,7 +146,7 @@ Guide and do need no mode: a planner sends `draw` to show something and `act` to
 
 **The on-device executor** (docs/09 §3)
 
-The executor is a second client of this protocol. It runs in a process of its own on the phone and connects to the app's local server; what it sends is an ordinary `act`. Three messages exist for it.
+The executor is a second client of this protocol. It runs in a process of its own on the phone and connects to the app's local server; what it sends is an ordinary `act`. Five messages exist for it.
 
 ```json
 {"v":1,"type":"subgoal","sg":"s3","subgoal":"Open Display settings","goal":"Turn on dark theme"}
@@ -159,3 +159,11 @@ Controller → app. Work for the on-device executor; the app passes it on as it 
  "prefill_ms":80.2,"generate_ms":412.0,"total_ms":655.1,"t_ready_ns":0,"t_decided_ns":0,"t_dispatch_ns":0,"ok":true,"out":"{\"a\":[{\"tap\":\"e3\"}]}"}
 ```
 Executor → app, and passed on to the controller. `exec_status.state` is `loading`, `ready` or `unavailable` (with the reason in `detail`). `exec_step` is one decision of the model: `total_ms` runs from the state being ready (`t_ready_ns`) to the dispatcher starting on the first action (`t_dispatch_ns`); `cached_tokens` is how much of the prompt came from the model's cache; `ok` is whether that first action was accepted; `out` is what the model wrote (its own ids, at most 200 characters). The values in the example are made up to show the format.
+
+```json
+{"v":1,"type":"exec_end","sg":"s3","result":"done","text":"Open Display settings","steps":3}
+{"v":1,"type":"subgoal_cancel","sg":"s3"}
+```
+`exec_end`: executor → app, and passed on to the controller. The subgoal is over, and how. `result` is `done` or `escalate` (the model's own, with its text; also when the loop gave up for the model after 30 steps, after the same answer three times on an unchanged screen, or because the model failed), `failed` (the app answered an action with `stopped`, `bad_action`, `cancelled_by_user` or `blocked:…`; that word is the `text`), `replaced` (a new `subgoal` came), `cancelled` (`subgoal_cancel`) or `stopped`. `steps` is how many decisions the model made. A planner waits for this message instead of guessing from `exec_step`.
+
+`subgoal_cancel`: controller → app. Takes the subgoal back: the executor drops it, cancels the model if it is thinking, and answers with `exec_end`, result `cancelled`. Without `sg`, or with an empty one, it takes back whichever is in work; with the `sg` of another subgoal it does nothing. An action that is already with the dispatcher still runs.

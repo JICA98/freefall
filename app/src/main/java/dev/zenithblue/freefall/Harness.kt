@@ -208,6 +208,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
             h = size.height,
             token = settings.token,
             instructions = settings.customInstructions,
+            executor = sessionOpen && ExecutorHost.plan(settings.executor, executor.store.present()).run,
         )
     }
 

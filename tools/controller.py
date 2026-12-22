@@ -26,6 +26,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   draw note 120 700 text         draw note e9 text         draw path 100 100 140 120 180 160 [closed]
   clear [d1 d2]                  (no ids = every drawing)   demo (the docs/08 §12 script)
   subgoal Open Display | Turn on dark theme   (work for the on-device executor; the goal follows the |)
+  subgoal_cancel [s3]            (take a subgoal back; no id = whichever is in work)
   raw {"v":1,...} | help | quit
 """
 from __future__ import annotations
@@ -280,6 +281,10 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
         if not sub.strip():
             raise CommandError("subgoal takes a text, and the overall goal after a |")
         return {"v": V, "type": "subgoal", "sg": ids.sg(), "subgoal": sub.strip(), "goal": goal.strip() or sub.strip()}
+    if cmd == "subgoal_cancel":
+        if len(args) > 1:
+            raise CommandError("subgoal_cancel takes one id, or none")
+        return {"v": V, "type": "subgoal_cancel", "sg": args[0] if args else ""}
     if cmd == "notice":
         if not args:
             raise CommandError("notice takes a text [ms]")
@@ -415,6 +420,9 @@ def describe(msg: dict, screen: Screen) -> str:
             f"{msg.get('cached_tokens')} cached, prefill {msg.get('prefill_ms')} ms, generate {msg.get('generate_ms')} ms, "
             f"total {msg.get('total_ms')} ms{'' if msg.get('ok') else ' (action refused)'}: {msg.get('out')}"
         )
+    if t == "exec_end":
+        text = f": {msg.get('text')}" if msg.get("text") else ""
+        return f"executor ended {msg.get('sg')} after {msg.get('steps')} step(s), {msg.get('result')}{text}"
     if t == "user_voice":
         return f"microphone {msg.get('state')}"
     if t == "draw_closed":
