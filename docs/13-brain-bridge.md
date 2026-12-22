@@ -14,8 +14,18 @@ model provider (hosted or on your own computer). Its clients are desktop program
 code and knows nothing of this app.
 
 `brain/UPSTREAM` names the one commit of it that this repository is built and tested against.
-`brain/setup.sh` fetches exactly that commit, applies the changes in `brain/patches/` (none yet), and
-installs it into `brain/.venv`. Nothing of the brain is copied into this repository.
+`brain/setup.sh` fetches exactly that commit, applies the changes in `brain/patches/`, and installs
+it into `brain/.venv`. Nothing of the brain is copied into this repository except those changes.
+
+### What is changed in the brain
+
+| Patch | What it does |
+|---|---|
+| `0001-android-platform` | A fourth platform, `android`. The planner's prompt is about a phone (taps, swipes, apps opened by name, no shortcuts, no pointer). `press` takes one phone key: back, home, recents, notifications, quick_settings or enter. `move`, `hold`, `release`, `copy`, every other key and every key combination are turned away **inside the brain** when the line is read, with what to write instead, so the model reads why and the task goes on. The brain's gate treats the navigation keys like Escape; Enter is still checked. "go back", "home", "recent apps" and "show notifications" need no model. Computers behave as before; the patch's own tests check both. |
+
+Each patch is a commit made in a checkout of the pinned commit (`git format-patch`), so it can be
+offered to that project as it is. The brain's own test suite (5,256 tests at the pinned commit) was
+run with the patches applied; see "Tests".
 
 ## The bridge
 
@@ -44,7 +54,8 @@ Then allow screen capture on the phone (Developer → Screen capture) and type a
 command bar. `--text "…"` sends one request from the computer instead and exits when the brain has
 finished it (exit code 0 for done, 1 for stopped). `--mode dry-run` lets the brain plan without
 anything being done on the phone. `--log file.jsonl` records every message of both sides (frames as
-their length only).
+their length only). `--platform macos` (or `windows`, `linux`) is for a brain without the patches:
+it then plans as for a computer, and only Enter and Escape of its keys reach the phone.
 
 The brain's README lists the provider strings and where it reads keys from (environment variables,
 at call time). No key belongs in this repository or in the app. To try the chain without any model
@@ -70,7 +81,10 @@ FREEFALL_FAKE_SCRIPT_FILE=/tmp/plan.txt brain/.venv/bin/freefall serve --provide
 | `say` | → | `say` | |
 | `computer.label.updated` | → | `status` | "Listening" and "Idle" clear the line: the phone has no open microphone |
 | `error` | → | `notice` | |
-| `confirm.request` | → | `notice`, and the answer is no | the brain's own rule for a client that cannot ask |
+| `confirm.request` | → | `ask` | the user answers on the phone, see "Two safety gates" |
+| `confirm.reply` | ← | `answer` | yes only when the user pressed Allow |
+| drawing lines | → | `draw`, `clear`, `say` | see "Drawings" |
+| `draw.event` | ← | `draw_closed` | the user removed a drawing |
 
 A frame and its table are sent when a screen has settled, before every request, and after every
 command. The app sends the picture at `--frame-side` pixels on its longer side (672 by default).
@@ -107,6 +121,7 @@ screen everything that can be acted on stays and plain text is dropped first.
 | `drag X1 Y1 X2 Y2` | `swipe` |
 | `scroll X Y DX DY` | `swipe` the other way by the same distance, moved away from an edge when it starts too near one |
 | `press return`, `press enter` | `key` enter |
+| `press back`, `home`, `recents`, `notifications`, `quick_settings` | the same `key` (platform android) |
 | `press escape` | `key` back |
 | `open "Name"` | `open_app` by name |
 | `open "https://…"` | `open_url` |
@@ -119,11 +134,43 @@ brain allows that: `stale_id` and `not_found` become `stale_target`, `not_action
 `element_disabled`, an app name nobody has becomes `open_not_found`. A block by the phone's safety
 gate, a pause and a stop end the brain's task.
 
+### Drawings
+
+The bridge tells the brain that this client draws, so its planner may mark up the screen, also in
+its Guide mode ("show me how"). The brain has many shapes and options; the app has five kinds
+(docs/04). What arrives:
+
+| Brain's line | App's `draw` item |
+|---|---|
+| `box`, `highlight`, `ellipse`, `circle`, on `#N` or at a place, with a label | `circle` on that node or at the centre, with the label |
+| `arrow X1 Y1 X2 Y2`, `arrow #N` | `arrow`; a label comes as a `note` beside it |
+| `point X Y`, `point #N` | `pointer`; a label comes as a `note` |
+| `step K …` | `note` "K. label" |
+| `label`, `card`, `text` | `note` (120 characters) |
+| `line`, `stroke`, `pen`, `marker` | `path` |
+| `answer "…"` | `say`: the reply on the command bar (600 characters) |
+| `erase @id`, `clear` | `clear` for that drawing, or for all |
+
+`@id` names a drawing, as the app's `did` does. A drawing without `keep` gets `ms` 6000, the way
+the brain's own clients let it fade. Colours, widths, speeds and icons are dropped. A drawing is
+answered as shown, never as an action, and no new frame follows it.
+
 ## Two safety gates
 
 The brain checks each line before it sends it. The app checks each action before it does it, and
 can ask the user with its countdown sheet. Both stay on, and the phone's gate has the last word.
 The bridge never answers the app's `confirm_needed`; only the user does, on the phone.
+
+When the brain's gate wants a yes (`confirm.request`, for example before Enter in a field it knows
+nothing about), the bridge puts it to the user with the app's `ask` (docs/04): the same sheet, with
+"Allow this?" and the brain's summary of the line, Allow and Cancel, and the brain's countdown
+(3 to 120 s). Only a press of Allow is a yes. Cancel, the time running out, another sheet being up,
+an app from before `ask`, and a lost connection are all a no. A yes lets the brain send the line;
+the app's own gate then still checks the action.
+
+The two sheets share one place on the screen. When the app's own review sheet comes up while a
+question of the brain is showing, the review takes its place and the question is answered no at
+once; a tap on a sheet only ever answers the sheet it is on.
 
 ## What leaves the phone
 
@@ -135,19 +182,17 @@ app and pass the same one to the bridge.
 
 ## What does not fit yet
 
-1. **The brain thinks it is planning for a desktop.** It knows macOS, Windows and Linux. The bridge
-   names one of them (`--platform`, macOS by default, because only that prompt tells the model about
-   `open "Name"`), and the prompt then talks about keyboard shortcuts and the mouse. A real model
-   will write lines a phone cannot do, and each of those ends its task.
-2. **One name for the whole phone.** The brain takes element tables only from a client bound to one
+1. **One name for the whole phone.** The brain takes element tables only from a client bound to one
    app. The bridge binds its session to the name "Phone" (`--target`) and sends the elements of
-   whatever is in front.
-3. **A screenshot on every turn.** The app's design sends text states; the brain wants a picture
+   whatever is in front. Nothing in the brain had to change for that.
+2. **A screenshot on every turn.** The app's design sends text states; the brain wants a picture
    too. That costs time and image tokens on each turn.
-4. **The brain's confirm requests are answered no.** The app has no message for a question from
-   the planner.
-5. **The on-device executor is not used.** The brain's planner writes every single action.
-6. **No voice.** The brain takes audio; the app's microphone button sends none yet.
+3. **The on-device executor is not used.** The brain's planner writes every single action.
+4. **No voice.** The brain takes audio; the app's microphone button sends none yet.
+5. **A double tap is two taps** sent one after the other; the app has no action that guarantees
+   their timing.
+6. **How well a real model does with the Android prompt is not known.** The prompt was written
+   from the brain's own prompts for computers and has only been read by the scripted model.
 
 ## Tests
 
@@ -156,9 +201,17 @@ app and pass the same one to the bridge.
 - the translation as plain functions (lines, tables, actions, errors);
 - whole conversations between a simulated phone (`tools/tests/fake_phone.py`) and a stand-in brain,
   over real sockets;
-- the same against the brain itself with its scripted offline model, when the tests run in
-  `brain/.venv`: an app is opened, an element pressed, text typed, a point tapped, a list scrolled,
-  and the task finished. The CI job `brain` runs these on every pull request.
+- the same against the brain itself (with the patches) and its scripted offline model, when the
+  tests run in `brain/.venv`: an app is opened, an element pressed, text typed, a point tapped, a
+  list scrolled, the phone's keys pressed, desktop lines turned away by the brain without ending
+  the task, "go back" done without a model, the brain's question answered yes and no on the phone,
+  a drawing shown, and the task finished. The CI job `brain` runs these on every pull request.
+
+The brain's own tests, with the patches applied, in a checkout of the pinned commit on Linux:
+`tests/test_android_platform.py` (new, 48 tests) passes, and the whole suite gives the same result
+as before the patches, 2 failures that come from the machine it ran on (it ran as root, and through
+a proxy) and are there without the patches too. Its Rust protocol crates build and pass with the
+new platform. Its Swift app was not built (no Mac here); the patch does not touch it.
 
 Not tested: any real model as the planner (no key is used anywhere in this repository's checks),
 and the phone.

@@ -81,6 +81,8 @@ class ParseCommandTest(unittest.TestCase):
         self.assertEqual({"v": 1, "type": "say", "text": "stream"}, p("say stream"))
         self.assertEqual({"v": 1, "type": "notice", "text": "20% used", "ms": 5000}, p('notice "20% used" 5000'))
         self.assertEqual({"v": 1, "type": "notice", "text": "20% used"}, p('notice "20% used"'))
+        self.assertEqual({"v": 1, "type": "ask", "qid": "q1", "text": "Send it?", "ms": 45000}, p('ask "Send it?" 45000'))
+        self.assertEqual({"v": 1, "type": "ask", "qid": "q2", "text": "Go on?"}, p("ask Go on?"))
         self.assertEqual({"v": 1, "type": "clear"}, p("clear"))
         self.assertEqual({"v": 1, "type": "clear", "dids": ["d1", "d2"]}, p("clear d1 d2"))
         self.assertEqual(

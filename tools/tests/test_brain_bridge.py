@@ -66,7 +66,6 @@ class ParseLineTest(unittest.TestCase):
             ('click #14', "el_press", {"n": 14}),
             ('focus #3', "el_focus", {"n": 3}),
             ('type #1 "wifi"', "el_type", {"n": 1, "text": "wifi"}),
-            ('point #4 "Tap here"', "el_point", {"n": 4, "label": "Tap here"}),
             ('move 3 4', "move", {"x": 3, "y": 4}),
             ('say "hello"', "say", {"text": "hello"}),
             ('done "all set"', "done", {"text": "all set"}),
@@ -82,6 +81,27 @@ class ParseLineTest(unittest.TestCase):
         for line in ("", "   ", "123", "click", "click a b", "scroll 1 2 3", "press"):
             with self.subTest(line=line), self.assertRaises(b.Unsupported):
                 b.parse_line(line)
+
+    def test_drawing_lines(self):
+        cases = [
+            ('box #3 "Tap here" @b1 keep color=red', {"shape": "box", "nums": [], "n": 3, "text": "Tap here", "id": "b1", "keep": True}),
+            ("circle 10 20 30", {"shape": "circle", "nums": [10, 20, 30], "n": None, "text": None, "id": None, "keep": False}),
+            ('arrow 1 2 3 4 "go" straight', {"shape": "arrow", "nums": [1, 2, 3, 4], "n": None, "text": "go", "id": None, "keep": False}),
+            ('step 2 #4 "Then this"', {"shape": "step", "nums": [2], "n": 4, "text": "Then this", "id": None, "keep": False}),
+            ("pen 10 10 5 5 5 -5 width=3", {"shape": "pen", "nums": [10, 10, 5, 5, 5, -5], "n": None, "text": None, "id": None, "keep": False}),
+            ("erase @b1", {"shape": "erase", "nums": [], "n": None, "text": None, "id": "b1", "keep": False}),
+            ('answer "## Hi\\n1. do"', {"shape": "answer", "nums": [], "n": None, "text": "## Hi\n1. do", "id": None, "keep": False}),
+            ('point 5 6 "here"', {"shape": "point", "nums": [5, 6], "n": None, "text": "here", "id": None, "keep": False}),
+            ("point #2", {"shape": "point", "nums": [], "n": 2, "text": None, "id": None, "keep": False}),
+            ("ink circle 1 2 3", {"shape": "circle", "nums": [1, 2, 3], "n": None, "text": None, "id": None, "keep": False}),
+        ]
+        for line, args in cases:
+            with self.subTest(line=line):
+                got = b.parse_line(line)
+                self.assertEqual("draw", got.verb)
+                self.assertEqual(args, got.args)
+        # The pointer lane's instruction is not a drawing; the brain keeps that line to itself.
+        self.assertEqual("point", b.parse_line('point "Click the Apply button"').verb)
 
     def test_lines_only_the_brain_cares_about_still_parse(self):
         for line in ("hold shift", "release all", "inspect 1 2 30 40", "task add \"x\"", "copy 1 2 30 40"):
@@ -235,6 +255,77 @@ class ActionsTest(unittest.TestCase):
         for line in ("hold shift", "release all", "copy 1 2 30 40", "hold mouse left"):
             with self.subTest(line=line), self.assertRaises(b.Unsupported):
                 self.acts(line)
+
+
+class DrawingTest(unittest.TestCase):
+    W, H = 300, 600
+    TABLES = {"t7": {1: "e11", 2: "e12"}}
+
+    def draw(self, line, item=None):
+        return b.drawing_for(b.parse_line(line), item or {}, self.TABLES, self.W, self.H, "b9")
+
+    def test_outlines_become_the_apps_circle(self):
+        on = {"element": {"table": "t7", "n": 2}}
+        self.assertEqual(("draw", [{"did": "b9", "kind": "circle", "target": "e12", "label": "Tap here", "ms": b.FADE_MS}]),
+                         self.draw('box #2 "Tap here"', on))
+        self.assertEqual(("draw", [{"did": "mine", "kind": "circle", "target": "e12"}]), self.draw("ellipse #2 @mine keep", on))
+        self.assertEqual(("draw", [{"did": "b9", "kind": "circle", "at": {"x": 500, "y": 250}, "ms": b.FADE_MS}]), self.draw("circle 150 150 20"))
+        self.assertEqual(("draw", [{"did": "b9", "kind": "circle", "at": {"x": 500, "y": 250}, "ms": b.FADE_MS}]), self.draw("highlight 120 120 60 60"))
+
+    def test_arrows_points_and_steps(self):
+        on = {"element": {"table": "t7", "n": 1}}
+        kind, items = self.draw('arrow 30 60 150 300 "here"')
+        self.assertEqual("draw", kind)
+        self.assertEqual({"did": "b9", "kind": "arrow", "from": {"x": 100, "y": 100}, "at": {"x": 500, "y": 500}, "ms": b.FADE_MS}, items[0])
+        self.assertEqual({"did": "b9.t", "kind": "note", "at": {"x": 500, "y": 500}, "text": "here", "ms": b.FADE_MS}, items[1])
+        self.assertEqual(("draw", [{"did": "b9", "kind": "arrow", "target": "e11", "ms": b.FADE_MS}]), self.draw("arrow #1", on))
+        self.assertEqual(("draw", [{"did": "b9", "kind": "pointer", "target": "e11", "ms": b.FADE_MS}]), self.draw("point #1", on))
+        _, items = self.draw('point 150 300 "Tap"')
+        self.assertEqual(["pointer", "note"], [i["kind"] for i in items])
+        self.assertEqual(("draw", [{"did": "b9", "kind": "note", "target": "e11", "text": "2. Then this", "ms": b.FADE_MS}]),
+                         self.draw('step 2 #1 "Then this"', on))
+        self.assertEqual(("draw", [{"did": "b9", "kind": "note", "at": {"x": 500, "y": 500}, "text": "3", "ms": b.FADE_MS}]), self.draw("step 3 150 300"))
+
+    def test_texts_become_notes_and_the_answer_goes_to_the_bar(self):
+        self.assertEqual(("draw", [{"did": "b9", "kind": "note", "at": {"x": 500, "y": 500}, "text": "Dark theme is here", "ms": b.FADE_MS}]),
+                         self.draw('label 150 300 "Dark  theme\\nis here"'))
+        _, items = self.draw('card 150 300 "' + "x" * 500 + '"')
+        self.assertEqual(b.NOTE_CHARS, len(items[0]["text"]))
+        self.assertEqual(("say", "Open Settings, then Display."), self.draw('answer "Open Settings, then Display."'))
+        self.assertEqual(("none", None), self.draw('answer ""'))
+
+    def test_strokes_become_paths(self):
+        self.assertEqual(("draw", [{"did": "b9", "kind": "path", "pts": [[100, 100], [500, 500]], "ms": b.FADE_MS}]), self.draw("line 30 60 150 300"))
+        _, items = self.draw("pen 30 60 30 0 0 60")
+        self.assertEqual([[100, 100], [200, 100], [200, 200]], items[0]["pts"])
+        _, items = self.draw("stroke 0 0 150 300 300 600")
+        self.assertEqual([[0, 0], [500, 500], [1000, 1000]], items[0]["pts"])
+
+    def test_erasing(self):
+        self.assertEqual(("clear", None), self.draw("clear"))
+        self.assertEqual(("clear", ["b1"]), self.draw("erase @b1"))
+        self.assertEqual(("none", None), self.draw("erase 1 2 30 40"))
+
+    def test_what_cannot_be_drawn(self):
+        with self.assertRaises(b.Unsupported) as ctx:
+            self.draw('box #2 "x"', {"element": {"table": "t1", "n": 2}})
+        self.assertEqual("stale_target", ctx.exception.code)
+        for line in ("box 1 2", "label 5 6", "step", "line 1 2"):
+            with self.subTest(line=line), self.assertRaises(b.Unsupported):
+                self.draw(line)
+
+    def test_every_item_is_one_the_app_accepts(self):
+        kinds = {"circle", "arrow", "note", "pointer", "path"}
+        on = {"element": {"table": "t7", "n": 2}}
+        for line in ('box #2 "a"', "circle 1 2 3", 'arrow 1 2 3 4 "x"', "point 1 2", 'step 1 #2 "x"', 'label 1 2 "x"', "pen 1 2 3 4"):
+            _, items = self.draw(line, on)
+            for it in items:
+                self.assertIn(it["kind"], kinds)
+                self.assertRegex(it["did"], r"^[A-Za-z0-9_.\-]{1,32}$")
+                if it["kind"] == "note":
+                    self.assertTrue(it["text"].strip())
+                if it["kind"] != "path":
+                    self.assertTrue("target" in it or "at" in it)
 
 
 class ScrollTest(unittest.TestCase):
@@ -420,9 +511,9 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("app", brain.results[0]["observed"]["open"])
 
         create = brain.of("session.create")[0]
-        self.assertEqual(("background", "macos", "Phone"), (create["mode"], create["platform"], create["target_app"]))
+        self.assertEqual(("background", "android", "Phone"), (create["mode"], create["platform"], create["target_app"]))
         self.assertEqual(1080, create["displays"][0]["width_pt"])
-        self.assertIn("ax.elements", create["capabilities"])
+        self.assertEqual(["ax.elements", "draw"], create["capabilities"])
         self.assertEqual([{"text": "I like dark mode"}], brain.of("memory.set"))
         self.assertEqual([{"text": "open the network settings"}], brain.of("input.text.append"))
 
@@ -499,6 +590,8 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("open_not_found", missing["error"])
             key = await brain.command("press cmd+t")
             self.assertTrue(key["error"].startswith("bad_command: a phone has no key cmd+t"))
+            back = await brain.command("press back")
+            self.assertTrue(back["ok"])
             hold = await brain.command("hold shift")
             self.assertTrue(hold["error"].startswith("bad_command"))
 
@@ -506,7 +599,21 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         phone = FakePhone()
         await self.start(brain, phone, text="go")
         await asyncio.wait_for(self.ended, 15)
-        self.assertEqual([{"open_app": "Settings"}, {"tap": "e40"}, {"open_app": "No such app"}], phone.acts)
+        self.assertEqual([{"open_app": "Settings"}, {"tap": "e40"}, {"open_app": "No such app"}, {"key": "back"}], phone.acts)
+
+    async def test_a_desktop_brain_may_not_press_a_phones_home(self):
+        async def steps(brain):
+            home = await brain.command("press home")  # on a computer: the key that goes to the start of a line
+            self.assertTrue(home["error"].startswith("bad_command"))
+            esc = await brain.command("press escape")
+            self.assertTrue(esc["ok"])
+
+        brain = StandInBrain([steps])
+        phone = FakePhone()
+        await self.start(brain, phone, text="go", platform="macos")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual([{"key": "back"}], phone.acts)
+        self.assertEqual("macos", brain.of("session.create")[0]["platform"])
 
     async def test_a_touch_by_the_user_stops_the_brains_plan(self):
         brain = StandInBrain(["click 100 100"])
@@ -519,21 +626,80 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         nack = brain.of("computer.input.nack")[0]
         self.assertEqual(("user-input", ["c_000000000001"], []), (nack["scope"], nack["cmd_ids"], nack["released"]))
 
-    async def test_a_confirm_request_is_answered_no_and_shown(self):
+    async def confirm(self, answers, countdown_s=60):
+        """One confirm request of the brain; returns the phone and the brain after it was answered."""
         async def ask(brain):
-            await brain.emit("confirm.request", confirm_id="q1", cmd_id=None, summary="press return (send)", countdown_s=60)
-            for _ in range(100):
+            await brain.emit("confirm.request", confirm_id="q1", cmd_id=None, summary="press return\n(send)", countdown_s=countdown_s)
+            for _ in range(500):
                 if brain.of("confirm.reply"):
                     break
                 await asyncio.sleep(0.02)
 
         brain = StandInBrain([ask])
         phone = FakePhone()
+        phone.answers = answers
+        await self.start(brain, phone, text="go")
+        await asyncio.wait_for(self.ended, 20)
+        return phone, brain
+
+    async def test_a_confirm_request_is_put_to_the_user_and_allow_is_a_yes(self):
+        phone, brain = await self.confirm(True)
+        self.assertEqual([{"confirm_id": "q1", "approved": True}], brain.of("confirm.reply"))
+        self.assertEqual(1, len(phone.asked))
+        ask = phone.asked[0]
+        self.assertEqual(("q1", "Allow this? press return (send)", 60000), (ask["qid"], ask["text"], ask["ms"]))
+        self.assertEqual([], phone.acts)  # a yes to the question does nothing by itself
+
+    async def test_cancel_is_a_no(self):
+        _, brain = await self.confirm(False)
+        self.assertEqual([{"confirm_id": "q1", "approved": False}], brain.of("confirm.reply"))
+
+    async def test_no_answer_in_time_is_a_no(self):
+        phone, brain = await self.confirm(None, countdown_s=1)
+        self.assertEqual([{"confirm_id": "q1", "approved": False}], brain.of("confirm.reply"))
+        self.assertEqual(3000, phone.asked[0]["ms"])  # the app's shortest question
+
+    async def test_an_app_that_cannot_ask_means_no(self):
+        _, brain = await self.confirm("old")
+        self.assertEqual([{"confirm_id": "q1", "approved": False}], brain.of("confirm.reply"))
+
+    async def test_drawings_are_shown_and_never_act(self):
+        async def steps(brain):
+            await brain.command('open "Settings"')
+            await asyncio.sleep(0.2)
+            frames = len(brain.frames)
+            box = await brain.command('box #2 "Tap here" @hint keep')
+            self.assertEqual((True, {"via": "overlay"}), (box["ok"], box["observed"]))
+            answer = await brain.command('answer "It is under Network."')
+            self.assertTrue(answer["ok"])
+            erase = await brain.command("erase @hint")
+            self.assertTrue(erase["ok"])
+            clear = await brain.command("clear")
+            self.assertTrue(clear["ok"])
+            stale = await brain.command('box #2 "x"', element={"table": "t999", "n": 2})
+            self.assertEqual("stale_target", stale["error"])
+            await asyncio.sleep(0.2)
+            self.assertEqual(frames, len(brain.frames))  # a drawing changes nothing the brain must look at
+
+        brain = StandInBrain([steps])
+        phone = FakePhone()
         await self.start(brain, phone, text="go")
         await asyncio.wait_for(self.ended, 15)
-        self.assertEqual([{"confirm_id": "q1", "approved": False}], brain.of("confirm.reply"))
-        self.assertTrue(any(m["type"] == "notice" and "press return (send)" in m["text"] for m in phone.shown))
-        self.assertEqual([], phone.acts)
+        self.assertEqual([{"open_app": "Settings"}], phone.acts)
+        shown = [m for m in phone.shown if m["type"] in ("draw", "clear", "say")]
+        self.assertEqual({"v": 1, "type": "draw", "items": [{"did": "hint", "kind": "circle", "target": "e12", "label": "Tap here"}]}, shown[0])
+        self.assertEqual(("say", "It is under Network."), (shown[1]["type"], shown[1]["text"]))
+        self.assertEqual({"v": 1, "type": "clear", "dids": ["hint"]}, shown[2])
+        self.assertEqual({"v": 1, "type": "clear"}, shown[3])
+
+    async def test_a_drawing_the_user_closes_is_told_to_the_brain(self):
+        brain = StandInBrain([])
+        phone = FakePhone()
+        await self.start(brain, phone)
+        await self.until(lambda: brain.of("ax.elements"))
+        await phone.send({"v": 1, "type": "draw_closed", "did": "hint", "by": "user"})
+        await self.until(lambda: brain.of("draw.event"))
+        self.assertEqual([{"kind": "dismissed", "ids": ["hint"], "by": "user"}], brain.of("draw.event"))
 
     async def test_dry_run_plans_and_does_nothing(self):
         async def planned(brain):
@@ -601,7 +767,7 @@ class RealBrainTest(unittest.IsolatedAsyncioTestCase):
             self.proc.wait(10)
         self.tmp.cleanup()
 
-    async def brain(self, script: str, platform: str = "macos") -> str:
+    async def brain(self, script: str) -> str:
         """Starts `freefall serve` on a free port with `script` as the planner's replies."""
         import socket
 
@@ -679,6 +845,62 @@ class RealBrainTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({"tap": {"x": 500, "y": 500}}, phone.acts[0])
         swipe = phone.acts[1]["swipe"]
         self.assertEqual(298, swipe["y1"] - swipe["y2"])  # 200 of 672 pixels on the 0-1000 grid
+
+    async def test_the_phones_own_keys(self):
+        url = await self.brain('open "Settings"\n---\npress back\npress home\n---\ndone "ok"\n')
+        phone = FakePhone()
+        ended = await self.ask(url, phone, "open the settings and then leave them again please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"open_app": "Settings"}, {"key": "back"}, {"key": "home"}], phone.acts)
+
+    async def test_a_desktop_line_is_refused_by_the_brain_and_the_task_goes_on(self):
+        # The brain itself turns these away (brain/patches/0001) and tells its model why;
+        # nothing reaches the phone, and the next turn still runs.
+        url = await self.brain('press cmd+t\nmove 10 10\nhold shift\n---\nopen "Settings"\n---\ndone "ok"\n')
+        phone = FakePhone()
+        ended = await self.ask(url, phone, "open a new tab and then the settings please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"open_app": "Settings"}], phone.acts)
+        self.assertFalse(any("bad_command" in line for line in self.said), self.said)
+
+    async def test_going_back_is_instant(self):
+        url = await self.brain('done "the script was not needed"\n')
+        phone = FakePhone()
+        phone.stack = ["home", "settings", "network"]
+        ended = await self.ask(url, phone, "go back")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"key": "back"}], phone.acts)
+        self.assertEqual("settings", phone.screen)
+
+    async def test_the_brains_question_is_answered_on_the_phone(self):
+        # Enter with nothing known to be focused: the brain's gate asks first.
+        url = await self.brain('press enter\n---\ndone "ok"\n')
+        phone = FakePhone()
+        ended = await self.ask(url, phone, "submit what is in the field please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual(1, len(phone.asked))
+        self.assertIn("press enter", phone.asked[0]["text"])
+        self.assertEqual([{"key": "enter"}], phone.acts)
+
+    async def test_a_no_on_the_phone_stops_that_line(self):
+        url = await self.brain('press enter\n---\ndone "ok"\n')
+        phone = FakePhone()
+        phone.answers = False
+        ended = await self.ask(url, phone, "submit what is in the field please")
+        self.assertEqual("stopped", ended, self.said)
+        self.assertEqual(1, len(phone.asked))
+        self.assertEqual([], phone.acts)
+
+    async def test_the_brain_draws_on_the_phone(self):
+        url = await self.brain('open "Settings"\n---\nbox #2 "Tap here"\n---\ndone "shown"\n')
+        phone = FakePhone()
+        ended = await self.ask(url, phone, "show me where the network settings are please")
+        self.assertEqual("done", ended, self.said)
+        draws = [m for m in phone.shown if m["type"] == "draw"]
+        self.assertEqual(1, len(draws), phone.shown)
+        item = draws[0]["items"][0]
+        self.assertEqual(("circle", "e12", "Tap here"), (item["kind"], item["target"], item["label"]))
+        self.assertEqual([{"open_app": "Settings"}], phone.acts)
 
     async def test_an_instant_command_needs_no_model(self):
         url = await self.brain('done "the script was not needed"\n')

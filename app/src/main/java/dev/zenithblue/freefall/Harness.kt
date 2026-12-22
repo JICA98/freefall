@@ -17,6 +17,7 @@ import dev.zenithblue.freefall.net.LocalServer
 import dev.zenithblue.freefall.net.MessageRouter
 import dev.zenithblue.freefall.net.Protocol
 import dev.zenithblue.freefall.overlay.OverlayController
+import dev.zenithblue.freefall.safety.AskCoordinator
 import dev.zenithblue.freefall.safety.ConfirmCoordinator
 import dev.zenithblue.freefall.safety.SafetyGateT1
 import dev.zenithblue.freefall.safety.SafetyRules
@@ -44,6 +45,7 @@ class Harness(val service: FreefallA11yService) : TouchArbiter.Listener {
     val ownWindowIds: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     val overlay = OverlayController(service, this)
     val confirm = ConfirmCoordinator(overlay)
+    val ask = AskCoordinator(overlay)
     val dispatcher = ActionDispatcher(this)
     val controller = ControllerClient(this)
     val local = LocalServer(this)

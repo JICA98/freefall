@@ -7,6 +7,7 @@ import dev.zenithblue.freefall.overlay.DrawItem
 import dev.zenithblue.freefall.overlay.DrawKind
 import dev.zenithblue.freefall.overlay.Drawings
 import dev.zenithblue.freefall.overlay.Pt
+import dev.zenithblue.freefall.safety.AskCoordinator
 import dev.zenithblue.freefall.state.ScreenState
 import dev.zenithblue.freefall.state.StateDiff
 import dev.zenithblue.freefall.state.UiNode
@@ -48,6 +49,9 @@ sealed class Inbound {
     data class Clear(val dids: List<String>?) : Inbound()
     data class Notice(val text: String, val ms: Int) : Inbound()
     data class Confirm(val aid: String, val i: Int, val ok: Boolean) : Inbound()
+
+    /** A question from the planner to the user: a sheet with Allow and Cancel for [ms]. */
+    data class Ask(val qid: String, val text: String, val ms: Int) : Inbound()
     object Resume : Inbound()
     object Stop : Inbound()
     /** [debounceMs] is null when the controller did not ask for one (the app's setting is used). */
@@ -216,6 +220,13 @@ object Protocol {
 
     fun stopped(by: String): String = msg("stopped") { put("by", by) }
 
+    /** The user's answer to `ask`. [by] is user, timeout or busy; only the user can say yes. */
+    fun answer(qid: String, ok: Boolean, by: String): String = msg("answer") {
+        put("qid", qid)
+        put("ok", ok)
+        put("by", by)
+    }
+
     fun confirmNeeded(aid: String, i: Int, reason: String, target: String?, text: String): String =
         msg("confirm_needed") {
             put("aid", aid)
@@ -344,6 +355,14 @@ object Protocol {
                 val ok = (obj["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
                     ?: return Inbound.Invalid("confirm needs ok")
                 Inbound.Confirm(aid, int(obj["i"]) ?: 0, ok)
+            }
+            "ask" -> {
+                val qid = string(obj["qid"]) ?: return Inbound.Invalid("ask needs qid")
+                if (qid.isEmpty() || qid.length > 64) return Inbound.Invalid("bad qid")
+                val text = string(obj["text"])?.trim().orEmpty()
+                if (text.isEmpty()) return Inbound.Invalid("ask needs text")
+                val ms = (int(obj["ms"]) ?: AskCoordinator.DEFAULT_MS).coerceIn(AskCoordinator.MIN_MS, AskCoordinator.MAX_MS)
+                Inbound.Ask(qid, text.take(AskCoordinator.MAX_TEXT), ms)
             }
             "resume" -> Inbound.Resume
             "stop" -> Inbound.Stop

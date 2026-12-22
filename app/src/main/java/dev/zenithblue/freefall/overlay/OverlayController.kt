@@ -35,7 +35,9 @@ import dev.zenithblue.freefall.R
 import dev.zenithblue.freefall.act.Action
 import dev.zenithblue.freefall.arbiter.AgentState
 import dev.zenithblue.freefall.arbiter.TouchArbiter
+import dev.zenithblue.freefall.safety.AskCoordinator
 import dev.zenithblue.freefall.safety.ConfirmCoordinator
+import dev.zenithblue.freefall.safety.SheetDesk
 import dev.zenithblue.freefall.state.RawNode
 import dev.zenithblue.freefall.state.ScreenState
 import dev.zenithblue.freefall.state.ScreenStateBuilder
@@ -57,7 +59,7 @@ import kotlin.math.min
 class OverlayController(
     private val service: AccessibilityService,
     private val h: Harness,
-) : ConfirmCoordinator.Ui, CommandBarView.Listener {
+) : ConfirmCoordinator.Ui, AskCoordinator.Ui, CommandBarView.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val imm = service.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -236,6 +238,7 @@ class OverlayController(
         barParams = null
         watcher = null
         sheet = null
+        desk.clear()
         typing = false
         shielding = false
         imeTop = -1
@@ -898,27 +901,61 @@ class OverlayController(
 
     // ---- the review sheet (docs/08 §6; the logic is ConfirmCoordinator's, unchanged) ---------
 
-    override fun show(reason: String, text: String, countdownMs: Long) {
+    /** Which of the two sheets is up; a tap goes to that one only (see [SheetDesk]). */
+    private val desk = SheetDesk(
+        supersedeQuestion = { h.ask.supersede() },
+        answerQuestion = { allow -> h.ask.onUser(allow) },
+        answerReview = { allow -> h.confirm.onUser(allow) },
+    )
+
+    override fun show(reason: String, text: String, countdownMs: Long) = showSheet(
+        kind = SheetDesk.Kind.REVIEW,
+        title = "Press “${text.take(60)}”?",
+        why = "Freefall asks first because this looks like “$reason”. Nothing happens unless you say so.",
+        description = "Freefall asks before a risky action",
+        countdownMs = countdownMs,
+        target = text,
+    )
+
+    /** A question from the planner (`ask`, docs/04): the same sheet, with the planner's words. */
+    override fun showQuestion(text: String, countdownMs: Long) = showSheet(
+        kind = SheetDesk.Kind.QUESTION,
+        title = text.take(AskCoordinator.MAX_TEXT),
+        why = "The planner asks before it goes on. Nothing happens unless you say so.",
+        description = "Freefall's planner asks a question",
+        countdownMs = countdownMs,
+        target = null,
+    )
+
+    /** The question's time is over. A review sheet that took its place stays where it is. */
+    override fun hideQuestion() {
+        main.post { if (desk.hides(SheetDesk.Kind.QUESTION)) removeSheet() }
+    }
+
+    private fun showSheet(kind: SheetDesk.Kind, title: String, why: String, description: String, countdownMs: Long, target: String?) {
         main.post {
+            // A review takes a question's place (the question is answered "busy"); a question
+            // never takes a review's.
+            if (!desk.shows(kind)) return@post
             removeSheet()
             // Adding a window fires window events; they are ours, not the user's.
             h.arbiter.markSelf(500)
             val p = palette
-            val title = TextView(service).apply {
+            val titleView = TextView(service).apply {
                 setTextColor(p.onSurface)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                this.text = "Press “${text.take(60)}”?"
+                text = title
             }
-            val why = TextView(service).apply {
+            val whyView = TextView(service).apply {
                 setTextColor(p.onSurfaceDim)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                this.text = "Freefall asks first because this looks like “$reason”. Nothing happens unless you say so."
+                text = why
                 setPadding(0, dp(4), 0, 0)
             }
             val texts = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(title)
-                addView(why)
+                addView(titleView)
+                addView(whyView)
             }
             val ring = CountdownRingView(service, p.accent, p.surfaceHigh, p.onSurface)
             val top = LinearLayout(service).apply {
@@ -928,10 +965,10 @@ class OverlayController(
                 addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
             val cancel = sheetButton(service.getString(R.string.confirm_cancel), filled = false).apply {
-                setOnClickListener { h.confirm.onUser(false) }
+                setOnClickListener { desk.answer(kind, false) }
             }
             val allow = sheetButton(service.getString(R.string.confirm_allow), filled = true).apply {
-                setOnClickListener { h.confirm.onUser(true) }
+                setOnClickListener { desk.answer(kind, true) }
             }
             val buttons = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -954,7 +991,7 @@ class OverlayController(
                     setStroke(dp(1), p.outline)
                 }
                 setPadding(dp(20), dp(20), dp(20), dp(24))
-                contentDescription = "Freefall asks before a risky action"
+                contentDescription = description
                 addView(top)
                 addView(buttons)
             }
@@ -972,16 +1009,18 @@ class OverlayController(
                     }
                 }
                 ring.start(countdownMs)
-                canvas?.showReview(targetBox(text))
+                canvas?.showReview(target?.let { targetBox(it) })
                 debugBounds("sheet: cancel, allow", cancel, allow)
             } catch (e: Exception) {
+                desk.hides(kind)
                 h.timeline.add("overlay", "confirm sheet failed: ${e.javaClass.simpleName}")
             }
         }
     }
 
+    /** The review's time is over. A sheet that is not the review's is left alone. */
     override fun hide() {
-        main.post { removeSheet() }
+        main.post { if (desk.hides(SheetDesk.Kind.REVIEW)) removeSheet() }
     }
 
     private fun removeSheet() {

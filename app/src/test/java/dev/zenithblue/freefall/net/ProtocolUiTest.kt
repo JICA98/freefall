@@ -76,6 +76,26 @@ class ProtocolUiTest {
     }
 
     @Test
+    fun aQuestionFromThePlannerAndItsAnswer() {
+        assertEquals(
+            Inbound.Ask("q1", "Send “On my way” to Sam?", 45000),
+            Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q1","text":"Send “On my way” to Sam?","ms":45000}"""),
+        )
+        assertEquals(Inbound.Ask("q2", "Go on?", 30000), Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q2","text":"  Go on? "}"""))
+        assertEquals(3000, (Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q","text":"x","ms":1}""") as Inbound.Ask).ms)
+        assertEquals(120000, (Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q","text":"x","ms":9999999}""") as Inbound.Ask).ms)
+        assertEquals(200, (Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q","text":"${"x".repeat(900)}"}""") as Inbound.Ask).text.length)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"ask","text":"x"}""") is Inbound.Invalid)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q"}""") is Inbound.Invalid)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"ask","qid":"q","text":"   "}""") is Inbound.Invalid)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"ask","qid":"","text":"x"}""") is Inbound.Invalid)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"ask","qid":"${"q".repeat(65)}","text":"x"}""") is Inbound.Invalid)
+
+        assertEquals("""{"v":1,"type":"answer","qid":"q1","ok":true,"by":"user"}""", Protocol.answer("q1", true, "user"))
+        assertEquals("""{"v":1,"type":"answer","qid":"q1","ok":false,"by":"timeout"}""", Protocol.answer("q1", false, "timeout"))
+    }
+
+    @Test
     fun whatTheBarSendsToTheController() {
         assertEquals("""{"v":1,"type":"user_text","text":"put the legend on the right","t_ns":42}""", Protocol.userText("put the legend on the right", 42))
         assertEquals("""{"v":1,"type":"user_voice","state":"start","t_ns":7}""", Protocol.userVoice("start", 7))
