@@ -40,7 +40,7 @@ The app opens no other network connection. The URL and token are stored in the a
 
 ### The command bar
 
-The bar floats over every app. Collapsed it is a small glass pill with Freefall's mark, one line of status and the stop button; a tap grows it into the panel, and you can drag it to another edge. While the agent works the mark's dot falls through its ring and a light runs around the pill. Screenshots are in [`docs/ui/`](docs/ui/README.md); they still show the look before the pill.
+The bar floats over every app. Collapsed it is a small glass pill with Freefall's mark, one line of status and the stop button; a tap grows it into the panel, and you can drag it to another edge. While the agent works the mark's dot falls through its ring and a light runs around the pill. Screenshots of every state are in [`docs/ui/`](docs/ui/README.md).
 
 | Bar | Meaning |
 |---|---|
