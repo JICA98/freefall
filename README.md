@@ -40,7 +40,7 @@ The app opens no other network connection. The URL and token are stored in the a
 
 ### The command bar
 
-The bar floats over every app. Collapsed it is a small capsule with a status dot; a tap expands it, and you can drag it to another edge. Screenshots of every state are in [`docs/ui/`](docs/ui/README.md).
+The bar floats over every app. Collapsed it is a small glass pill with Freefall's mark, one line of status and the stop button; a tap grows it into the panel, and you can drag it to another edge. While the agent works the mark's dot falls through its ring and a light runs around the pill. Screenshots are in [`docs/ui/`](docs/ui/README.md); they still show the look before the pill.
 
 | Bar | Meaning |
 |---|---|
@@ -62,7 +62,7 @@ Only a real touch on the screen or a hardware key pauses the agent. Pages that c
 
 The small model that picks each step can run on the phone (docs/09 §3): llama.cpp through JNI, in a process of its own, talking to the app over the same protocol as a controller. Settings → Executor chooses **On-device**, **Cloud** or **Auto** (on-device when the model is there).
 
-It needs **the model**, which is not in this repository: `ff-exec-q35-08b-v2-Q8_0.gguf` (docs/11; 812 MB) from [`jica98/ff-exec-q35-08b-v2`](https://huggingface.co/jica98/ff-exec-q35-08b-v2) on Hugging Face. Developer → On-device model downloads it; the address and the SHA-256 of docs/11 are filled in, and the file is only used when the hash matches. It can also import a file. With a debug build the quickest way is adb:
+It needs **the model**, which is not in this repository: `ff-exec-q35-08b-v2-Q8_0.gguf` (docs/11; 812 MB) from [`jica98/ff-exec-q35-08b-v2`](https://huggingface.co/jica98/ff-exec-q35-08b-v2) on Hugging Face. The third setup card downloads it (with progress, pause and resume, and a question before mobile data is used), and so does Settings → On-device model, where the address and the SHA-256 of docs/11 are filled in. The file is only used when the hash matches. That screen can also import a file. With a debug build the quickest way is adb:
 
 ```sh
 tools/fetch_executor_model.sh ff-exec-q35-08b-v2-Q8_0.gguf      # downloads and checks the SHA-256

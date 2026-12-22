@@ -650,6 +650,8 @@ def set_service(adb: Adb, on: bool) -> None:
 
 
 ONBOARDING: dict[str, Any] = {"seen": False, "restricted_help": False, "texts": []}
+# What Freefall does, the accessibility service, the on-device model, the microphone, notifications.
+ONBOARDING_CARDS = 5
 
 
 def enable_from_app(adb: Adb) -> bool:
@@ -660,7 +662,7 @@ def enable_from_app(adb: Adb) -> bool:
     time.sleep(3)
     root = ui_dump(adb)
     texts = [n.get("text", "") for n in root.iter("node")] if root is not None else []
-    ONBOARDING["seen"] = any(t.startswith("Step 1 of 4") for t in texts)
+    ONBOARDING["seen"] = any(t.startswith("Step 1 of ") for t in texts)
     ONBOARDING["texts"] = [t for t in texts if t][:12]
     if ONBOARDING["seen"]:
         adb.screenshot(SHOT_DIR / "onboarding-1.png") if SHOT_DIR else None
@@ -1193,6 +1195,80 @@ async def check_bar(run: Run, tile: Check, typing: Check, below: Check, hidden: 
     await quiet_resume(run)
     await hub.act({"key": "back"})
     await bar(run, expanded=False)
+    await hub.act({"key": "home"})
+    await hub.settle()
+
+
+def bar_window(adb: Adb) -> tuple[int, int, int, int] | None:
+    """The frame of the bar's own window, as the window manager reports it, or None when
+    `dumpsys window` does not show it in a form this script knows."""
+    code, out = adb.shell("dumpsys window windows")
+    at = out.find("Freefall bar")
+    if code != 0 or at < 0:
+        return None
+    block = out[at:at + 6000]
+    nxt = block.find("\n  Window #", 20)
+    if nxt > 0:
+        block = block[:nxt]
+    m = re.search(r"(?<![a-zA-Z])(?:mFrame|frame)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", block)
+    return tuple(int(g) for g in m.groups()) if m else None  # type: ignore[return-value]
+
+
+async def check_pill(run: Run, ch: Check) -> None:
+    """docs/DEVIATIONS 88 and 89: collapsed, the bar is a pill that is narrower than the
+    panel; with animations on it grows and shrinks as a movement; its window is no larger than
+    the pill and its margin, so a touch beside the pill, where the wide bar used to be, is a
+    touch on the app."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+    await hub.ensure_running()
+    if not await run.open_app(SETTINGS_PKG):
+        decide(ch, False, "could not open Settings to have an app under the bar")
+        return
+    await hub.send({"v": V, "type": "status", "text": ""})
+    scale = adb.shell("settings get global animator_duration_scale")[1].strip() or "1"
+    await adb.ashell("settings put global animator_duration_scale 1")
+    await asyncio.sleep(1.0)
+    try:
+        small = await bar(run, expanded=False)
+        lm = logcat.mark()
+        big = await bar(run, expanded=True)
+        grew = await logcat.wait(r"bar: moving \[", lm, 3)
+        lm = logcat.mark()
+        small = await bar(run, expanded=False)
+        shrank = await logcat.wait(r"bar: moving \[", lm, 3)
+        await asyncio.sleep(0.6)
+        small = last_pill(run) or small
+        if small is None or big is None or "panel" not in small["boxes"] or "panel" not in big["boxes"]:
+            decide(ch, False, "the bar never reported its layout in the log")
+            return
+        pill, panel = small["boxes"]["panel"], big["boxes"]["panel"]
+        frame = await asyncio.to_thread(bar_window, adb)
+        # Beside the pill, at its height, inside what the panel covers when it is open.
+        x, y = (panel[0] + pill[0]) // 2, (pill[1] + pill[3]) // 2
+        room = pill[0] - panel[0]
+        outside = frame is not None and not (frame[0] <= x < frame[2] and frame[1] <= y < frame[3])
+        snug = frame is not None and frame[0] <= pill[0] and frame[2] >= pill[2] and (frame[2] - frame[0]) - (pill[2] - pill[0]) <= 0.12 * run.w
+        await hub.ensure_running()
+        since = hub.mark()
+        await adb.ashell(f"input tap {x} {y}")
+        paused = await hub.wait(lambda m: m.get("type") == "paused", since, 4)
+    finally:
+        await adb.ashell(f"settings put global animator_duration_scale {scale}")
+        await asyncio.sleep(0.5)
+    ok = (pill[2] - pill[0]) < 0.75 * (panel[2] - panel[0]) and room > 20 and grew is not None and shrank is not None and paused is not None
+    if frame is not None:
+        ok = ok and outside and snug
+    decide(
+        ch, ok,
+        f"collapsed the bar is {pill[2] - pill[0]} px wide, expanded {panel[2] - panel[0]} px; with animations on it "
+        f"{'moved' if grew else 'did NOT move'} to the panel and {'moved' if shrank else 'did NOT move'} back; "
+        + (f"the window manager has the collapsed bar's window at {list(frame)}, which {'holds the pill and little more' if snug else 'does NOT fit the pill'}; "
+           f"a point {room // 2} px beside the pill is {'outside' if outside else 'INSIDE'} that window" if frame is not None
+           else "the window manager's report did not show the bar's window, so its size was not read")
+        + f"; a tap there {'was taken as a touch on the app (the agent paused)' if paused else 'did NOT pause the agent'}",
+    )
+    await quiet_resume(run)
     await hub.act({"key": "home"})
     await hub.settle()
 
@@ -1919,17 +1995,18 @@ async def ui_tour(run: Run, mode: str) -> None:
         button = hub.find(text_is("Setup"))
         if button is not None:
             await run.step({"tap": button["id"]})
-            for card in range(1, 5):
-                await shot(f"onboarding-{card}")
+            for card in range(1, ONBOARDING_CARDS + 1):
+                # The cards slide into one another; the picture on top needs a moment more.
+                await shot(f"onboarding-{card}", 0.9)
                 nxt = None
                 for name in ("Next", "Skip", "Skip for now", "Get started"):
                     nxt = hub.find(text_is(name))
                     if nxt is not None:
                         break
-                if card == 4 or nxt is None:
+                if card == ONBOARDING_CARDS or nxt is None:
                     break
                 await run.step({"tap": nxt["id"]})
-            for _ in range(5):
+            for _ in range(ONBOARDING_CARDS + 1):
                 if run.at() != "onboarding":
                     break
                 back = hub.find(text_is("Back"))
@@ -1937,7 +2014,10 @@ async def ui_tour(run: Run, mode: str) -> None:
             if run.at() == "onboarding":
                 await run.step({"key": "back"})
 
-    # -- the bar over an app
+    # -- the bar over an app. CI runs with animations switched off, which shows the bar's still
+    # pictures; they are on from here, so the pictures show the bar as a user sees it.
+    scale0 = adb.shell("settings get global animator_duration_scale")[1].strip() or "1"
+    await adb.ashell("settings put global animator_duration_scale 1")
     await adb.ashell(f"am force-stop {SETTINGS_PKG}")
     await hub.ensure_running()
     await run.open_app(SETTINGS_PKG)
@@ -2055,6 +2135,7 @@ async def ui_tour(run: Run, mode: str) -> None:
             await logcat.wait(r"sheet: cancel, allow", lm, 3)
             await shot("review-sheet", 0.4)
             await asyncio.sleep(3.2)
+    await adb.ashell(f"settings put global animator_duration_scale {scale0}")
     await hub.ensure_running()
     await hub.act({"key": "back"})
     await hub.act({"key": "home"})
@@ -2965,6 +3046,7 @@ async def main_async(args: argparse.Namespace) -> int:
     tile = run.add("tile", "(08 §11) The Quick Settings tile opens the bar within 300 ms", False)
     bar_typing = run.add("bar-typing", "(08 §11) Typing in the bar shows the keyboard, sends `user_text` and never pauses the agent", False)
     bar_below = run.add("bar-below", "(08 §11) A touch on the app under the bar pauses the agent and still reaches the app", False)
+    pill = run.add("pill", "(DEVIATIONS 88, 89) Collapsed, the bar is a pill; it moves to the panel and back; a touch beside it is the app's", False)
     hidden = run.add("overlay-hidden", "(08 §9) The bar and the drawings are not in the state the model gets", False)
     finger = run.add("finger", "(08 §11) The finger is drawn for tap, long press, swipe, scroll, type, back and home", False)
     drawings = run.add("draw", "(08 §11) `draw` renders five kinds, follows its target, sends `draw_gone` and `draw_closed`", False)
@@ -3008,6 +3090,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 await run.group("User touch pauses", [pause], lambda: check_pause(run, pause), 60)
                 await run.group("Live page", [live], lambda: check_live_page(run, live), 90)
                 await run.group("The bar", [tile, hidden, bar_typing, bar_below], lambda: check_bar(run, tile, bar_typing, bar_below, hidden), 150)
+                await run.group("The pill", [pill], lambda: check_pill(run, pill), 90)
                 await run.group("The finger", [finger], lambda: check_finger(run, finger), 120)
                 await run.group("Drawings", [drawings], lambda: check_draw(run, drawings), 90)
                 await run.group("Stop three ways", [stops], lambda: check_stops(run, stops), 120)

@@ -2,6 +2,8 @@
 
 Every state of the docs/08 UI, in light and dark. They were taken by `tools/device_test.py --ui-shots` on the Android 14 emulator of the CI `device` job (label `device-test-ui`), GitHub Actions run 50679975201 on commit `deb71b4`, 2026-12-20, and scaled to 432 px wide. Nothing here was taken on a phone.
 
+**These pictures are older than the current look.** Since 2026-12-22 the first run has five cards with a new design and a model download, and the collapsed bar is a glass pill (docs/DEVIATIONS.md, items 86–90). A run with the label `device-test-ui` takes them again.
+
 The emulator has system animations off; for the finger pictures the tour switches them on at a slow scale so a tap can be caught mid-way. The script takes the pictures one after another while it drives the app, so the bar's status line in a picture is whatever the agent had just done ("Going back…", "Tapping…"), and the finger's dot rests where the last action left it.
 
 | State | Light | Dark | What it shows |
