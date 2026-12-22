@@ -37,6 +37,7 @@ import dev.zenithblue.freefall.arbiter.AgentState
 import dev.zenithblue.freefall.arbiter.TouchArbiter
 import dev.zenithblue.freefall.safety.AskCoordinator
 import dev.zenithblue.freefall.safety.ConfirmCoordinator
+import dev.zenithblue.freefall.safety.SheetDesk
 import dev.zenithblue.freefall.state.RawNode
 import dev.zenithblue.freefall.state.ScreenState
 import dev.zenithblue.freefall.state.ScreenStateBuilder
@@ -237,6 +238,7 @@ class OverlayController(
         barParams = null
         watcher = null
         sheet = null
+        desk.clear()
         typing = false
         shielding = false
         imeTop = -1
@@ -899,7 +901,15 @@ class OverlayController(
 
     // ---- the review sheet (docs/08 §6; the logic is ConfirmCoordinator's, unchanged) ---------
 
+    /** Which of the two sheets is up; a tap goes to that one only (see [SheetDesk]). */
+    private val desk = SheetDesk(
+        supersedeQuestion = { h.ask.supersede() },
+        answerQuestion = { allow -> h.ask.onUser(allow) },
+        answerReview = { allow -> h.confirm.onUser(allow) },
+    )
+
     override fun show(reason: String, text: String, countdownMs: Long) = showSheet(
+        kind = SheetDesk.Kind.REVIEW,
         title = "Press “${text.take(60)}”?",
         why = "Freefall asks first because this looks like “$reason”. Nothing happens unless you say so.",
         description = "Freefall asks before a risky action",
@@ -909,6 +919,7 @@ class OverlayController(
 
     /** A question from the planner (`ask`, docs/04): the same sheet, with the planner's words. */
     override fun showQuestion(text: String, countdownMs: Long) = showSheet(
+        kind = SheetDesk.Kind.QUESTION,
         title = text.take(AskCoordinator.MAX_TEXT),
         why = "The planner asks before it goes on. Nothing happens unless you say so.",
         description = "Freefall's planner asks a question",
@@ -916,15 +927,16 @@ class OverlayController(
         target = null,
     )
 
-    override fun hideQuestion() = hide()
-
-    /** Allow or Cancel on the sheet: for the planner's question when one is up, else for the review. */
-    private fun answerSheet(allow: Boolean) {
-        if (!h.ask.onUser(allow)) h.confirm.onUser(allow)
+    /** The question's time is over. A review sheet that took its place stays where it is. */
+    override fun hideQuestion() {
+        main.post { if (desk.hides(SheetDesk.Kind.QUESTION)) removeSheet() }
     }
 
-    private fun showSheet(title: String, why: String, description: String, countdownMs: Long, target: String?) {
+    private fun showSheet(kind: SheetDesk.Kind, title: String, why: String, description: String, countdownMs: Long, target: String?) {
         main.post {
+            // A review takes a question's place (the question is answered "busy"); a question
+            // never takes a review's.
+            if (!desk.shows(kind)) return@post
             removeSheet()
             // Adding a window fires window events; they are ours, not the user's.
             h.arbiter.markSelf(500)
@@ -953,10 +965,10 @@ class OverlayController(
                 addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             }
             val cancel = sheetButton(service.getString(R.string.confirm_cancel), filled = false).apply {
-                setOnClickListener { answerSheet(false) }
+                setOnClickListener { desk.answer(kind, false) }
             }
             val allow = sheetButton(service.getString(R.string.confirm_allow), filled = true).apply {
-                setOnClickListener { answerSheet(true) }
+                setOnClickListener { desk.answer(kind, true) }
             }
             val buttons = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1000,13 +1012,15 @@ class OverlayController(
                 canvas?.showReview(target?.let { targetBox(it) })
                 debugBounds("sheet: cancel, allow", cancel, allow)
             } catch (e: Exception) {
+                desk.hides(kind)
                 h.timeline.add("overlay", "confirm sheet failed: ${e.javaClass.simpleName}")
             }
         }
     }
 
+    /** The review's time is over. A sheet that is not the review's is left alone. */
     override fun hide() {
-        main.post { removeSheet() }
+        main.post { if (desk.hides(SheetDesk.Kind.REVIEW)) removeSheet() }
     }
 
     private fun removeSheet() {

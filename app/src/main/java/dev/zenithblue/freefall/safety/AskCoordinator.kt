@@ -7,8 +7,9 @@ import java.util.concurrent.TimeoutException
 /**
  * One question from the planner to the user (`ask`, docs/04): a sheet with the question, Allow
  * and Cancel, and a countdown. The answer is the user's or it is no: when the time runs out
- * nothing is allowed, and while another question or the app's own review sheet is up a new one
- * is turned away at once.
+ * nothing is allowed, while another question or the app's own review sheet is up a new one is
+ * turned away at once, and a question whose sheet is replaced by a review sheet is answered
+ * "busy" the moment that happens ([supersede], [SheetDesk]).
  *
  * This is not the safety gate. An action the planner then sends is still checked by
  * [SafetyGateT1] and may get its own review sheet ([ConfirmCoordinator]).
@@ -63,6 +64,14 @@ class AskCoordinator(private val ui: Ui) {
         val p = synchronized(lock) { pending } ?: return false
         p.complete(if (allow) Outcome.YES else Outcome.NO)
         return true
+    }
+
+    /**
+     * The review sheet of an action takes the question's place on the screen: the question is
+     * answered "busy", a no. The user can no longer see it, so no tap may answer it.
+     */
+    fun supersede() {
+        synchronized(lock) { pending }?.complete(Outcome.BUSY)
     }
 
     /** The agent was stopped: an open question is answered no. */

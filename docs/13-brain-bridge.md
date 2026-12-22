@@ -168,6 +168,10 @@ nothing about), the bridge puts it to the user with the app's `ask` (docs/04): t
 an app from before `ask`, and a lost connection are all a no. A yes lets the brain send the line;
 the app's own gate then still checks the action.
 
+The two sheets share one place on the screen. When the app's own review sheet comes up while a
+question of the brain is showing, the review takes its place and the question is answered no at
+once; a tap on a sheet only ever answers the sheet it is on.
+
 ## What leaves the phone
 
 With the bridge running, screenshots, the text of the elements on screen and your requests go from

@@ -66,7 +66,7 @@ If the controller misses a `base`, it sends `get_state` and the app replies with
 - `draw_closed`: the user removed a drawing with its X. `by` is always `"user"`.
 - `draw_gone`: the app removed a drawing itself. `why` is `"target_removed"` (the element it was anchored to is no longer in a stable state) or `"expired"` (its `ms` ran out). A drawing removed with `clear` is not reported.
 - `reset_memory`: the user pressed "Reset memory" in Settings.
-- `answer`: the reply to the controller's `ask` (below). `ok` is `true` only when the user pressed Allow, and `by` is then `"user"`. Cancel is `false` by `"user"`; the time running out is `false` by `"timeout"`; `false` by `"busy"` means nothing was shown, because another question or the review sheet of an action was up.
+- `answer`: the reply to the controller's `ask` (below). `ok` is `true` only when the user pressed Allow, and `by` is then `"user"`. Cancel is `false` by `"user"`; the time running out is `false` by `"timeout"`; `false` by `"busy"` means that the user could not answer: another question or the review sheet of an action was up, so nothing was shown, or the review sheet of an action took the question's place while it waited. The two sheets share one place on the screen, a review always wins it, and a tap on a sheet answers that sheet only (`SheetDesk`).
 
 ## Controller → app
 **Act** (1–3 actions recommended, max 8)
