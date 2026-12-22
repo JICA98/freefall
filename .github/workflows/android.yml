@@ -99,6 +99,27 @@ jobs:
       - name: Test tools/controller.py
         run: python -m unittest discover -s tools/tests -v
 
+  # The bridge to a planner brain (docs/13), against the brain itself with its offline
+  # scripted model: no key, no model call. brain/setup.sh fetches the one commit that
+  # brain/UPSTREAM names.
+  brain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the brain at the pinned commit and install it in brain/.venv
+        run: brain/setup.sh
+
+      - name: Test tools/ with the brain there (the bridge talks to the real one)
+        env:
+          FF_NEED_BRAIN: "1"
+        run: brain/.venv/bin/python -m unittest discover -s tools/tests -v
+
   # On-device acceptance checks (docs/06) and the benchmark (docs/05) on an emulator.
   # Runs only when the pull request carries one of these labels, because the full run takes
   # about 15 billed runner minutes:

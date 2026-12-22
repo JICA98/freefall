@@ -1,0 +1,3 @@
+# The planner brain this repository's bridge is built and tested against.
+# One line: <git address> <commit>. brain/setup.sh fetches exactly this commit.
+https://github.com/walidboulanouar/freefall 67d375713405aab12cea4bc5eadab121d822af71
