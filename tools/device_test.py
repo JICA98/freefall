@@ -1500,6 +1500,57 @@ async def check_ask(run: Run, ch: Check) -> None:
     )
 
 
+async def check_sheets(run: Run, ch: Check) -> None:
+    """docs/13, "Two safety gates": the review sheet of an action and a planner's question share
+    one place on the screen. A question is showing, an action then needs a review, and the user
+    presses Allow on the review. That Allow is the review's: the question must have been
+    answered no ("busy") when its sheet was replaced, and the action must go through."""
+    hub, adb, logcat = run.hub, run.adb, run.logcat
+    await hub.ensure_running()
+    if not await run.goto_bench():
+        decide(ch, False, "could not reach the app's benchmark screen through the controller")
+        return
+    send = await run.find_scrolling(text_is("Send"))
+    if send is None:
+        decide(ch, False, "no “Send” button in the benchmark screen's state")
+        return
+    await hub.ensure_running()
+    since, lm = hub.mark(), logcat.mark()
+    await hub.send({"v": V, "type": "ask", "qid": "q9", "text": "Allow this? a question that a review will replace", "ms": 20000})
+    if await logcat.wait(SHEET_RX, lm, 3) is None:
+        decide(ch, False, "the question's sheet did not come up")
+        return
+    node = hub.find(text_is("Send")) or send
+    aid = hub.ids.aid()
+    lm2 = logcat.mark()
+    await hub.send({"v": V, "type": "act", "aid": aid, "seq": hub.screen.seq, "actions": [{"tap": node["id"]}]})
+    need = await hub.wait(lambda m: m.get("type") == "confirm_needed" and m.get("aid") == aid, since, 5)
+    review = await logcat.wait(SHEET_RX, lm2, 2.5) if need is not None else None
+    tapped_at = time.monotonic()
+    if review is not None:
+        x1, y1, x2, y2 = (int(review.group(i)) for i in range(5, 9))  # Allow
+        await adb.ashell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    result = await hub.wait(lambda m: m.get("type") == "action_result" and m.get("aid") == aid, since, 8)
+    clicked = await logcat.wait(r"Send test button clicked", lm2, 2) is not None
+    first = await hub.wait_timed(lambda m: m.get("type") == "answer" and m.get("qid") == "q9", since, 3)
+    await asyncio.sleep(2.2)  # the press was a user touch; let the quiet time pass
+    await hub.ensure_running()
+    answers = [m for _, m in hub.msgs[since:] if m.get("type") == "answer" and m.get("qid") == "q9"]
+    said = "no answer" if first is None else f"{'yes' if first[1].get('ok') is True else 'no'} by {first[1].get('by')}"
+    action = "no answer" if result is None else str(result.get("err") or "ok")
+    good = (
+        need is not None and review is not None and len(answers) == 1 and said == "no by busy"
+        and first is not None and first[0] <= tapped_at and action == "ok" and clicked
+    )
+    decide(
+        ch, good,
+        f"with a question's sheet up, a tap on “Send” raised {'confirm_needed and the review sheet' if review is not None else 'NO review sheet'}; "
+        f"the question was answered {said}"
+        + (f", {'before' if first[0] <= tapped_at else 'only AFTER'} Allow was pressed" if first is not None else "")
+        + f" ({len(answers)} answer(s) in all); Allow on the review sheet → the action answered {action}, button {'clicked' if clicked else 'NOT clicked'}",
+    )
+
+
 BRIDGE_REQUEST = "show me the network settings please"
 # What the brain's scripted offline model "writes", one reply per turn (no key, no network).
 BRIDGE_SCRIPT = 'open "Settings"\n---\ndo "Open Network & internet"\n---\npress home\n---\ndone "finished"\n'
@@ -2935,6 +2986,7 @@ async def main_async(args: argparse.Namespace) -> int:
     stop = run.add("stop", "Volume-down twice → `stopped`", True)
     recover = run.add("recover", "(extra) From Stopped, the bar's Start button resumes", False)
     asked = run.add("ask", "(13) A planner's question shows the sheet: no answer and Cancel are a no, only a tap on Allow is a yes", False)
+    sheets = run.add("sheets", "(13) Allow on an action's review sheet is not a yes to a planner's question that the sheet replaced", False)
     bridged = run.add("bridge", "(13) The brain plans a request and the bridge carries it out here, with a step for the on-device executor", False)
     executor = run.add("executor", "(09 §3, 10) The on-device executor starts, decides steps from the v1 prompt, reuses the prompt's beginning and logs to bench.csv", False)
 
@@ -2968,6 +3020,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 await run.group("Volume-down stop", [stop, recover], lambda: check_stop(run, stop, recover), 90)
                 await run.group("On-device executor", [executor], lambda: check_executor(run, executor), 1800)
                 await run.group("Planner's question", [asked], lambda: check_ask(run, asked), 90)
+                await run.group("Question and review", [sheets], lambda: check_sheets(run, sheets), 90)
                 await run.group("Brain bridge", [bridged], lambda: check_bridge(run, bridged), 640)
                 if args.ui_shots:
                     for mode in ("light", "dark"):

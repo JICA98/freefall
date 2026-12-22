@@ -256,10 +256,13 @@ the machine it ran on (it ran as root, and through a proxy) and are there withou
 new platform. Its Swift app was not built (no Mac here); the patch does not touch it.
 
 On an emulator, `tools/device_test.py` (the CI job `device`, which runs with the label
-`device-test` or `device-test-quick`) has two checks for this page:
+`device-test` or `device-test-quick`) has three checks for this page:
 
 - `ask`: the question sheet comes up for `ask`; no answer and Cancel are a no, a tap on Allow is a
   yes.
+- `sheets`: a question is showing, an action then needs the app's own review, and Allow is
+  pressed on the review sheet. The question has to be answered no before that press, and the
+  action has to go through.
 - `bridge`: the patched brain, with its scripted offline model, plans one request, and the real
   bridge carries it out through the app: Settings is opened by name, one step goes to the
   on-device executor with the model of docs/11 (`do "Open Network & internet"`), the home key is
@@ -268,7 +271,7 @@ On an emulator, `tools/device_test.py` (the CI job `device`, which runs with the
   is the one part this does not exercise. What passes the check is the path. Whether the small
   model finished its step is written into the report and is not what passes it.
 
-Both passed in GitHub Actions run 51075802179 on commit `5585ac6` (2026-12-22, Android 14 emulator,
+`ask` and `bridge` passed in GitHub Actions run 51075802179 on commit `5585ac6` (2026-12-22, Android 14 emulator,
 x86_64, with the label `device-test-quick`), together with the 28 older checks. In the `bridge`
 check the brain sent `open "Settings"`, `do "Open Network & internet"`, `press home` and
 `done "finished"`; the on-device model made two decisions for its step (a tap on the row, then
