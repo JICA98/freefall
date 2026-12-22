@@ -1243,6 +1243,20 @@ async def check_pill(run: Run, ch: Check) -> None:
             decide(ch, False, "the bar never reported its layout in the log")
             return
         pill, panel = small["boxes"]["panel"], big["boxes"]["panel"]
+        # The pill is as wide as its words: longer words widen it, and it comes back.
+        def wide(q: dict) -> int:
+            b = q["boxes"].get("panel")
+            return b[2] - b[0] if b else 0
+
+        w0 = pill[2] - pill[0]
+        lm = logcat.mark()
+        await hub.send({"v": V, "type": "status", "text": "Looking for the display settings now"})
+        wider = await wait_pill(run, lambda q: wide(q) >= w0 + 40, lm, 4)
+        lm = logcat.mark()
+        await hub.send({"v": V, "type": "status", "text": ""})
+        back = await wait_pill(run, lambda q: 0 < wide(q) <= w0 + 4, lm, 4)
+        await asyncio.sleep(0.4)
+        pill = (last_pill(run) or small)["boxes"].get("panel", pill)
         frame = await asyncio.to_thread(bar_window, adb)
         # Beside the pill, at its height, inside what the panel covers when it is open.
         x, y = (panel[0] + pill[0]) // 2, (pill[1] + pill[3]) // 2
@@ -1257,12 +1271,15 @@ async def check_pill(run: Run, ch: Check) -> None:
         await adb.ashell(f"settings put global animator_duration_scale {scale}")
         await asyncio.sleep(0.5)
     ok = (pill[2] - pill[0]) < 0.75 * (panel[2] - panel[0]) and room > 20 and grew is not None and shrank is not None and paused is not None
+    ok = ok and wider is not None and back is not None
     if frame is not None:
         ok = ok and outside and snug
     decide(
         ch, ok,
         f"collapsed the bar is {pill[2] - pill[0]} px wide, expanded {panel[2] - panel[0]} px; with animations on it "
-        f"{'moved' if grew else 'did NOT move'} to the panel and {'moved' if shrank else 'did NOT move'} back; "
+        f"{'moved' if grew else 'did NOT move'} to the panel and {'moved' if shrank else 'did NOT move'} back; a longer status "
+        f"{'widened the pill to ' + str(wide(wider)) + ' px' if wider else 'did NOT widen the pill'} and without it the pill "
+        f"{'was ' + str(wide(back)) + ' px again' if back else 'did NOT come back to its width'}; "
         + (f"the window manager has the collapsed bar's window at {list(frame)}, which {'holds the pill and little more' if snug else 'does NOT fit the pill'}; "
            f"a point {room // 2} px beside the pill is {'outside' if outside else 'INSIDE'} that window" if frame is not None
            else "the window manager's report did not show the bar's window, so its size was not read")
@@ -2102,16 +2119,19 @@ async def ui_tour(run: Run, mode: str) -> None:
         ]})
         await shot("drawings", 1.0)
         await hub.send({"v": V, "type": "clear"})
-    # Paused and stopped.
+    # Paused and stopped. Each picture waits until the bar has arrived in its new shape.
+    lm = logcat.mark()
     await adb.ashell(f"input tap {run.w // 2} {int(run.h * 0.93)}")
-    await shot("bar-paused", 0.8)
+    await wait_pill(run, lambda q: "Paused" in q["words"], lm, 4)
+    await shot("bar-paused", 0.5)
     await adb.ashell("input keyevent 4")   # leave whatever that touch opened
     await quiet_resume(run)
     p = await wait_pill(run, lambda q: "Running" in q["words"] and "stop" in q["boxes"], 0, 4)
     if p is not None:
+        lm = logcat.mark()
         await tap_box(run, p["boxes"]["stop"])
-        await shot("bar-stopped", 0.8)
-        q = await wait_pill(run, lambda q2: "Stopped" in q2["words"] and "start" in q2["boxes"], 0, 4)
+        q = await wait_pill(run, lambda q2: "Stopped" in q2["words"] and "start" in q2["boxes"], lm, 4)
+        await shot("bar-stopped", 0.5)
         if q is not None:
             await tap_box(run, q["boxes"]["start"])
     await hub.ensure_running()

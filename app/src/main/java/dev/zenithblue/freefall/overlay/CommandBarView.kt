@@ -360,6 +360,9 @@ class CommandBarView(
         if (statusText.text.toString() == value) return
         statusText.animate().cancel()
         statusText.text = value
+        // A TextView whose width is given by its row does not ask for a new layout when its
+        // text changes, and then answers the next measure with the width of the old words.
+        statusText.requestLayout()
         if (swap && animated && isShown) {
             statusText.alpha = 0f
             statusText.translationY = dp(7).toFloat()
@@ -426,7 +429,11 @@ class CommandBarView(
 
     /** setText fires an accessibility event even for the same text; skip it when nothing changed. */
     private fun show(v: TextView, value: String) {
-        if (v.text.toString() != value) v.text = value
+        if (v.text.toString() != value) {
+            v.text = value
+            // See setStatus: the pill is as wide as its words, so the words must be measured anew.
+            v.requestLayout()
+        }
     }
 
     private fun send() {
