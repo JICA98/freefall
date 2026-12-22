@@ -264,5 +264,13 @@ On an emulator, `tools/device_test.py` (the CI job `device`, which runs with the
   is the one part this does not exercise. What passes the check is the path. Whether the small
   model finished its step is written into the report and is not what passes it.
 
+Both passed in GitHub Actions run 51075802179 on commit `5585ac6` (2026-12-22, Android 14 emulator,
+x86_64, with the label `device-test-quick`), together with the 28 older checks. In the `bridge`
+check the brain sent `open "Settings"`, `do "Open Network & internet"`, `press home` and
+`done "finished"`; the on-device model made two decisions for its step (a tap on the row, then
+`done`), the Network & internet page came up, and the launcher was in front at the end. That is one
+request with a scripted planner on an emulator: it shows that the path works, not how good either
+model is, and an emulator's timings are not a phone's.
+
 Not tested: any real model as the planner (no key is used anywhere in this repository's checks),
 and a real phone.
