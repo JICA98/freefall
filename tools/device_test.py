@@ -1525,6 +1525,31 @@ async def port_open(port: int, proc: subprocess.Popen, timeout: float) -> bool:
     return False
 
 
+async def allow_capture(run: Run) -> bool:
+    """Screen capture for this session, the way check_frame gets it: pre-approved through adb,
+    then the app's own button. True when the app shows that it captures."""
+    hub, adb = run.hub, run.adb
+    adb.shell(f"appops set {PKG} PROJECT_MEDIA allow")
+    if not await run.goto_main():
+        return False
+    if hub.find(text_is("Stop screen capture")) is not None:
+        return True
+    button = await run.find_scrolling(text_is("Allow screen capture for this session"), what="Allow screen capture button")
+    if button is None:
+        return False
+    await hub.act({"tap": button["id"]})
+    return await hub.wait_screen(lambda h: h.pkg() == PKG and h.find(text_is("Stop screen capture")) is not None, 8)
+
+
+async def stop_capture(run: Run) -> None:
+    hub = run.hub
+    if not await run.goto_main():
+        return
+    stop = await run.find_scrolling(text_is("Stop screen capture"), what="Stop screen capture button")
+    if stop is not None:
+        await hub.act({"tap": stop["id"]})
+
+
 async def check_bridge(run: Run, ch: Check) -> None:
     """docs/13, end to end on this device: the brain (with this repository's patches and its
     scripted offline model, so no key and no hosted model) plans a request, and
@@ -1547,11 +1572,17 @@ async def check_bridge(run: Run, ch: Check) -> None:
         ch.status, ch.detail = UNVERIFIED, "no brain was given (--brain-python, the Python of brain/setup.sh), so no planner ran"
         return
     await hub.ensure_running()
+    # The brain does not plan without a picture. check_frame switched capture off again when it was done.
+    allowed = await allow_capture(run)
+    await hub.ensure_running()
     since = hub.mark()
     await hub.send({"v": V, "type": "get_frame", "req": "pre-bridge", "max_side": 320})
-    frame = await hub.wait(lambda m: m.get("type") == "frame" and m.get("req") == "pre-bridge", since, 10)
+    frame = await hub.wait(lambda m: m.get("type") == "frame" and m.get("req") == "pre-bridge", since, 12)
     if frame is None or "jpeg_b64" not in frame:
-        ch.status, ch.detail = UNVERIFIED, f"the app sends no screenshots here ({'no answer' if frame is None else frame.get('err')}), and the brain does not plan without one"
+        ch.status, ch.detail = UNVERIFIED, (
+            f"the app sends no screenshots here ({'no answer' if frame is None else frame.get('err')}; screen capture "
+            f"{'was' if allowed else 'could NOT be'} switched on from the app's button), and the brain does not plan without one"
+        )
         return
 
     # A fresh hello: the one from the start of the run is from before the executor's model was installed.
@@ -1646,6 +1677,8 @@ async def check_bridge(run: Run, ch: Check) -> None:
         bridge_out.close()
 
     await hub.settle()
+    front = hub.pkg()  # what the task left in front, before this check tidies up
+    await stop_capture(run)
     for line in (tmp / "bridge.txt").read_text().splitlines()[-40:]:
         log(f"  bridge: {line[:200]}")
     # What the brain sent and what it was answered, from the bridge's own log.
@@ -1676,7 +1709,6 @@ async def check_bridge(run: Run, ch: Check) -> None:
     by_line = {line.split(" ")[0]: (ok, err) for line, ok, err in results}
     wrote = [line for line, _, _ in results]
     do_ok, do_err = by_line.get("do", (False, "never sent"))
-    front = hub.pkg()
 
     good = code == 0 and by_line.get("open", (False, ""))[0] and by_line.get("press", (False, ""))[0] and front != SETTINGS_PKG and bool(front)
     if has_executor:
@@ -2159,7 +2191,8 @@ async def check_sizes(run: Run, home: Check, keyboard: Check) -> None:
     has_field = await hub.wait_screen(lambda h: h.find(lambda n: "e" in n.get("f", "")) is not None, 8)
     await hub.settle()
     if not Hub.ok(results) or not has_field:
-        decide(keyboard, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared")
+        decide(keyboard, False, f"tap on the search bar answered {Hub.err(results)}; no text field appeared (screen: {run.where()})")
+        run.dump_screen("no text field after the tap on the search bar")
         return
     field = hub.find(lambda n: "e" in n.get("f", ""))
     results = await hub.act({"type": {"id": field["id"], "text": "wifi"}})  # type: ignore[index]
@@ -2327,6 +2360,8 @@ async def check_open_by_name(run: Run, ch: Check) -> None:
         return results, shown
 
     exact, shown_exact = await open_named("Settings")
+    if not shown_exact:
+        run.dump_screen("after open_app “Settings”")
     if Hub.err(exact) == "bad_action":
         names = [a.get("name") for a in exact[-1].get("candidates", [])]
         ch.status, ch.detail = UNVERIFIED, f"no single app is called “Settings” on this device (candidates: {names})"
