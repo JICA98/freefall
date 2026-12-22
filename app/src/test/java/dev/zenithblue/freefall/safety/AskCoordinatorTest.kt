@@ -108,6 +108,19 @@ class AskCoordinatorTest {
     }
 
     @Test
+    fun aQuestionWhoseSheetIsReplacedIsAnsweredBusyAndALaterAllowChangesNothing() {
+        val ui = FakeUi()
+        val c = AskCoordinator(ui)
+        val o = ask(ui, c) {
+            c.supersede()
+            c.onUser(true) // too late: the answer is given
+        }
+        assertEquals(AskCoordinator.Outcome.BUSY, o)
+        assertFalse(o.ok)
+        c.supersede() // nothing open: no error
+    }
+
+    @Test
     fun onlyAnAllowIsAYes() {
         assertEquals(listOf(AskCoordinator.Outcome.YES), AskCoordinator.Outcome.values().filter { it.ok })
     }
