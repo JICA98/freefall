@@ -279,5 +279,10 @@ check the brain sent `open "Settings"`, `do "Open Network & internet"`, `press h
 request with a scripted planner on an emulator: it shows that the path works, not how good either
 model is, and an emulator's timings are not a phone's.
 
+`sheets` came later, with the fix it checks, and passed in run 51107122544 on commit `31c7439`
+(same day, same emulator image) together with the other 30: with a question's sheet up, a tap on
+"Send" raised the review sheet, the question was answered no ("busy") before Allow was pressed,
+and the Allow let the tap through.
+
 Not tested: any real model as the planner (no key is used anywhere in this repository's checks),
 and a real phone.
