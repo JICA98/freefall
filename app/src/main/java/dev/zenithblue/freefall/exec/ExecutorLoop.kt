@@ -39,6 +39,9 @@ class ExecutorLoop(
         val aid: String,
         val count: Int,
         val ends: Boolean,
+        /** "done" or "escalate" with its text when [ends]. */
+        val end: String,
+        val endText: String,
         val state: ScreenState,
         val result: ExecResult,
         val tDecidedNs: Long,
@@ -73,9 +76,20 @@ class ExecutorLoop(
                     val subgoal = str(m, "subgoal").trim()
                     if (subgoal.isEmpty()) return
                     engine.cancel()   // a step for the old subgoal is worth nothing now
+                    task?.let { end(it, "replaced", "") }
                     task = Task(str(m, "sg").ifEmpty { "sg" }, subgoal, str(m, "goal").trim().ifEmpty { subgoal })
                     pending = null
                     askForState()
+                }
+                "subgoal_cancel" -> {
+                    // The planner takes the step back (it waited long enough, or the user took over).
+                    val t = task ?: return
+                    val sg = str(m, "sg")
+                    if (sg.isNotEmpty() && sg != t.sg) return
+                    engine.cancel()
+                    pending = null
+                    task = null
+                    end(t, "cancelled", "")
                 }
                 "state" -> {
                     val s = StateJson.parse(m) ?: return
@@ -100,6 +114,7 @@ class ExecutorLoop(
                 "stopped" -> {
                     paused = true
                     pending = null
+                    task?.let { end(it, "stopped", "") }
                     task = null
                     engine.cancel()
                 }
@@ -180,8 +195,9 @@ class ExecutorLoop(
             }
             if (parsed.error == null) t.last.addAll(parsed.asWritten)
             val aid = "x${++aidCounter}"
-            val ends = parsed.names.any { it == "done" || it == "escalate" }
-            pending = Pending(t, aid, parsed.wire.size, ends, s, result, decided, output)
+            val end = parsed.names.lastOrNull { it == "done" || it == "escalate" }.orEmpty()
+            val endText = parsed.wire.mapNotNull { ((it as? JsonObject)?.get(end) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.lastOrNull().orEmpty()
+            pending = Pending(t, aid, parsed.wire.size, end.isNotEmpty(), end, endText, s, result, decided, output)
             send(
                 buildJsonObject {
                     put("v", 1)
@@ -207,10 +223,34 @@ class ExecutorLoop(
         if (ok && i < p.count - 1) return
         pending = null
         if (p.ends || !ok && fatal(str(m, "err"))) {
-            if (task === p.task) task = null
+            if (task === p.task) {
+                task = null
+                // What ended it: the model's own `done` or `escalate` (or the loop's, when it gave
+                // up for the model), or an answer of the app after which it does not go on.
+                if (ok) end(p.task, p.end, p.endText) else end(p.task, "failed", str(m, "err"))
+            }
         } else if (task === p.task && !paused) {
             askForState()
         }
+    }
+
+    /**
+     * The subgoal is over, and how: `done` or `escalate` (the model's, or the loop's when it gave
+     * up for the model), `failed` (an answer of the app after which the loop does not go on; the
+     * answer is the text), `replaced` (a new subgoal came), `cancelled` (`subgoal_cancel`) or
+     * `stopped`. A planner waits for this.
+     */
+    private fun end(t: Task, result: String, text: String) {
+        send(
+            buildJsonObject {
+                put("v", 1)
+                put("type", "exec_end")
+                put("sg", t.sg)
+                put("result", result)
+                put("text", text.take(MAX_OUT))
+                put("steps", t.steps)
+            }.toString(),
+        )
     }
 
     private fun reportStep(p: Pending, m: JsonObject, ok: Boolean) {

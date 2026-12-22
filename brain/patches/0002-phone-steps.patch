@@ -1,0 +1,601 @@
+From f4c471710a38682a7e6a62faa80fc05a5574d0ab Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 13:09:57 +0000
+Subject: [PATCH] A phone's own model for small steps: do "short step"
+
+A client on platform android whose session.create capabilities include
+subgoals has a small model of its own that carries out one named step,
+screen by screen. For such a client the planner may write
+
+    do "Open Network & internet"
+
+which goes out as an ordinary command line. The client answers when its
+model has finished the step, or with step_not_done when it has not.
+
+- The line is a command only with the capability; everywhere else a line
+  that starts with "do" is prose, as before. One quoted step, 1 to 200
+  printable characters.
+- It ends the turn: lines written after it do not run, and the model is
+  told so. The screen after a step is not known until the next frame.
+- The gate checks it like any acting line, and always asks for a step
+  whose words name a send, a delete, a payment or a sign-in.
+- The brain waits 150 s for its result instead of 30.
+- step_not_done is a refusal the planner recovers from, although input
+  may have been posted: it is told so, and to make the taps itself. Two
+  in a row at most, like the other refusals.
+- The phone prompt explains when to use it, only with the capability.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+---
+ protocol/README.md                 |   5 +
+ protocol/freefall-protocol.v1.json |   8 +-
+ src/freefall/brain/loop.py         |  28 ++++-
+ src/freefall/brain/prompt.py       |  31 ++++-
+ src/freefall/commands.py           |  26 ++++-
+ src/freefall/safety/gate.py        |  13 ++-
+ src/freefall/server/dispatch.py    |  20 +++-
+ src/freefall/server/session.py     |   3 +
+ tests/test_phone_steps.py          | 176 +++++++++++++++++++++++++++++
+ 9 files changed, 299 insertions(+), 11 deletions(-)
+ create mode 100644 tests/test_phone_steps.py
+
+diff --git a/protocol/README.md b/protocol/README.md
+index ec38880..a65d19c 100644
+--- a/protocol/README.md
++++ b/protocol/README.md
+@@ -54,6 +54,11 @@ on one side and not here fails the tests.
+   `quick_settings`, `enter`), `click` is a tap, `click X Y right` a long press
+   and `drag` a swipe; `move`, `hold`, `release` and `copy` are refused in the
+   brain and never reach the client.
++- Capability `subgoals` (platform `android` only): the client has a small
++  model of its own that carries out one named step. The planner may then write
++  `do "short step"`, which arrives as an ordinary command line; the client
++  answers when that model has finished (`ok`) or has not (`step_not_done`),
++  within 150 s. See `x-subgoals` in the JSON file.
+ - Full-screen capture is the default; Private mode binds to one app instance
+   (pid plus start time) and fails closed (no window, no frame; a foreign frame
+   or a reused pid stops capture for good).
+diff --git a/protocol/freefall-protocol.v1.json b/protocol/freefall-protocol.v1.json
+index dfc84be..5e57860 100644
+--- a/protocol/freefall-protocol.v1.json
++++ b/protocol/freefall-protocol.v1.json
+@@ -23,9 +23,13 @@
+   },
+   "x-modes": ["dry-run", "background", "drive", "guide"],
+   "x-default-mode": "dry-run",
+-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines"],
+-  "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
++  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "draw", "draw.visible", "routines", "subgoals"],
++  "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused", "step_not_done"],
+   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
++  "x-subgoals": {
++    "description": "Steps for a model on the phone. A client with platform android whose session.create capabilities include subgoals has a small model of its own that carries out one named step, screen by screen. The brain then sends the planner's line do \"short step\" (1-200 printable characters, one line) as an ordinary computer.commands line, and waits up to 150 s for its result (other lines: 30 s). ok true: that model reported the step finished; the client sends a fresh frame, as after any line. Otherwise error step_not_done, with a short reason after a colon: input may have been posted, the planner is told so and goes on from the next frame (twice in a row at most, then the task stops). The brain's gate checks the line like any acting line and always asks for a step whose words name a send, a delete, a payment or a sign-in; the client's own safety checks apply to every tap of the step. Without the capability, or on any other platform, do is not a command and is never sent.",
++    "lines": ["do \"short step\""]
++  },
+   "x-draw": {
+     "description": "Drawing on the user's screen: shapes, ink and the written answer card, sent as ordinary computer.commands lines (acknowledged with observed.via overlay, never posting input) in every mode, Guide included. The brain sends the lines below only to clients whose session.create capabilities include draw; without it only point and the four v1 lines (circle X Y R, arrow X1 Y1 X2 Y2, highlight X Y W H, clear) go out. draw.visible: the client lets its drawing layer into the frames it sends, so the model sees its own marks. Coordinates are frame pixels; #N is an element of the named table (WireCommand.element) and the drawing follows that element. The macOS client implements all of it.",
+     "lines": [
+diff --git a/src/freefall/brain/loop.py b/src/freefall/brain/loop.py
+index 576f595..f5f8cad 100644
+--- a/src/freefall/brain/loop.py
++++ b/src/freefall/brain/loop.py
+@@ -120,7 +120,7 @@ def moves_focus(cmd: Command) -> bool:
+     """A line after which keyboard focus may be somewhere else: the client's
+     last focus report no longer counts until a newer one arrives."""
+     v, a = cmd.verb, cmd.args
+-    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
++    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type", "do"):
+         return True
+     if v in ("hold", "release"):
+         # Any key but a lone modifier: arrows, Escape, letters with a held
+@@ -225,6 +225,10 @@ class BrainConfig:
+     # the system, reach another app or copy the whole screen. Refused here
+     # like Background's, with the rest of that turn.
+     private_drive: bool = False
++    # The client has a small model of its own that carries out one named step
++    # (capability `subgoals`, platform android): the planner may write
++    # `do "short step"` (commands.py, prompt.SUBGOAL_PROMPT).
++    subgoals: bool = False
+ 
+ 
+ # macOS chords loginwindow handles even when posted to one app's process
+@@ -1799,6 +1803,7 @@ class Brain:
+             app_client=self.cfg.app_client,
+             draw=self.cfg.draw,
+             draw_visible=self.cfg.draw_visible,
++            subgoals=self.cfg.subgoals,
+         )
+         messages = [Message("system", prompt), Message("user", context)]
+         self.print(
+@@ -1821,6 +1826,7 @@ class Brain:
+             space=self.space,
+             elements=table if table else None,
+             platform=self.cfg.platform,
++            subgoals=self.cfg.subgoals,
+         )
+         queue: asyncio.Queue = asyncio.Queue()
+         n_cmds = 0
+@@ -1863,9 +1869,14 @@ class Brain:
+         # skipped like lines after `done`; the turn goes on.
+         rejected = False
+         skipped: list[str] = []
++        # A `do` line hands a step to the model on the phone: what the screen
++        # shows afterwards is not known until the next screenshot, so the
++        # lines after it never run.
++        handed = False
++        after_do: list[str] = []
+ 
+         def handle(parsed: list, now: float, ls: float | None) -> None:
+-            nonlocal n_cmds, done_queued, rejected
++            nonlocal n_cmds, done_queued, rejected, handed
+             pt = getattr(self.provider, "timing", None)
+             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
+             for p in parsed:
+@@ -1874,6 +1885,11 @@ class Brain:
+                     self.print(f"ignored after done: {p.raw}")
+                     self._log("after_done", turn=turn, raw=p.raw)
+                     continue
++                if handed:
++                    self.print(f"skipped after do: {p.raw}")
++                    self._log("after_do", turn=turn, raw=p.raw)
++                    after_do.append(p.raw)
++                    continue
+                 if rejected:
+                     self.print(f"skipped after a rejected line: {p.raw}")
+                     self._log("after_rejected", turn=turn, raw=p.raw)
+@@ -1905,6 +1921,8 @@ class Brain:
+                 queue.put_nowait((p, t, assessment, plan))
+                 if p.verb == "done":
+                     done_queued = True
++                elif p.verb == "do":
++                    handed = True
+ 
+         guard = StreamGuard()
+         try:
+@@ -2003,6 +2021,12 @@ class Brain:
+             reordered_chunks=guard.reordered,
+             restarts=guard.restarts,
+         )
++        if after_do:
++            shown = "; ".join(repr(raw[:80]) for raw in after_do[:5]) + ("; ..." if len(after_do) > 5 else "")
++            self.feedback.append(
++                f"The {len(after_do)} line(s) after the do line did not run: {shown}. A do line ends the turn: "
++                "look at the new screenshot and plan from there."
++            )
+         if skipped:
+             shown = "; ".join(repr(raw[:80]) for raw in skipped[:5]) + ("; ..." if len(skipped) > 5 else "")
+             self.feedback.append(
+diff --git a/src/freefall/brain/prompt.py b/src/freefall/brain/prompt.py
+index bb2145d..70c7a42 100644
+--- a/src/freefall/brain/prompt.py
++++ b/src/freefall/brain/prompt.py
+@@ -118,6 +118,22 @@ How to work:
+ - When the task is complete, write done "summary". If you need the user, use say "...".
+ """
+ 
++# A phone client with a small model of its own (capability `subgoals`): the
++# planner names a step and that model does the taps, screen by screen, without
++# a round trip here for each. Added only for platform android with that
++# capability; the line is not a command anywhere else (commands.parse_line).
++SUBGOAL_COMMAND_LINE = (
++    'do "short step"           (a small model on the phone carries out one named step: do "Open Wi-Fi settings")\n'
++)
++SUBGOAL_PROMPT = """
++Steps on the phone: the phone has a small, fast model of its own. do "short step" hands it one step, and it taps and scrolls until the step is finished or it gives up; you then get a fresh screenshot.
++- Prefer do for a small step inside the app that is open, when the step names what is on the screen or one screen away: do "Open Network & internet", do "Turn on Dark theme", do "Scroll down to About phone".
++- One step per do, in a few plain words, named the way the screen names things. It knows nothing of the task but that step: never write "it", "the same" or "as before".
++- A do line ends your turn: write nothing after it.
++- Do the taps yourself when a do did not finish twice, when the target has no name on the screen, and for typing text.
++- Never use do for anything that sends, posts, pays, buys, deletes or signs in: make those taps yourself, so the user is asked.
++"""
++
+ LANGUAGE_PROMPT = """
+ Language: the user speaks {name}. Read the task and what they say in {name}. Command words stay in English exactly as listed above; text you type follows the task as the user said it, and say, done and label text is in {name}.
+ """
+@@ -307,6 +323,7 @@ def system_prompt(
+     app_client: bool = False,
+     draw: bool = True,
+     draw_visible: bool = False,
++    subgoals: bool = False,
+ ) -> str:
+     """The planner prompt in the coordinate space the model writes.
+ 
+@@ -325,6 +342,8 @@ def system_prompt(
+     the v1 Guide prompt and no drawing section.
+     draw_visible: the drawings are in the screenshots (capability
+     `draw.visible`): the prompt says which marks are the model's own.
++    subgoals: the phone client has a model for small steps (capability
++    `subgoals`): adds `do "short step"`. Android only, never in Guide.
+     """
+     platform = resolve_platform(platform)
+     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+@@ -332,6 +351,9 @@ def system_prompt(
+         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
+             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
+         )
++    steps = subgoals and not guide and platform == "android"
++    if steps:
++        prompt = prompt.replace("wait MS ", SUBGOAL_COMMAND_LINE + "wait MS ", 1)
+     if not draw:
+         prompt = prompt.replace(DRAW_SECTION, "")
+     if space == "norm1000":
+@@ -343,7 +365,14 @@ def system_prompt(
+         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+         return prompt + el + seen + _language_hint(language)
+     el = (ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
+-    return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
++    return (
++        prompt
++        + el
++        + (POINT_PROMPT if pointer else "")
++        + (SUBGOAL_PROMPT if steps else "")
++        + seen
++        + _language_hint(language)
++    )
+ 
+ 
+ def build_context(
+diff --git a/src/freefall/commands.py b/src/freefall/commands.py
+index af12640..623360a 100644
+--- a/src/freefall/commands.py
++++ b/src/freefall/commands.py
+@@ -85,7 +85,7 @@ VERB_ALIASES = {
+ # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
+ # `focus #N`). They act on an accessibility element by its id in the table.
+ ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
+-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS
++MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy", "do"} | ELEMENT_VERBS
+ POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
+ # Mouse drawing in one turn, enforced by the brain where lines run (not only
+ # said in the prompt): at most this many strokes (a `drag` line, or a `hold
+@@ -113,6 +113,11 @@ MIN_COPY_PX = 8  # copy X Y W H: smaller than this is a slip, not a picture
+ MAX_TYPE_CHARS = 2_000
+ MAX_POINT_CHARS = 200
+ MAX_OPEN_CHARS = 200
++# `do "short step"`: a step handed to the small model on the phone (a client
++# with capability `subgoals`, platform android). It is not in VERBS: without
++# that capability a line starting with "do" is prose, as it always was.
++MAX_DO_CHARS = 200
++_DO_LINE = re.compile(r"do\b\s*:?\s*(.*)$", re.S)
+ MAX_LABEL_CHARS = 120
+ MAX_ELEMENT_ID = 100_000
+ _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
+@@ -372,6 +377,7 @@ def parse_line(
+     index: int = 0,
+     elements=None,
+     platform: str | None = None,
++    subgoals: bool = False,
+ ) -> Parsed | None:
+     """Parse one line. Returns None for blank lines and prose.
+ 
+@@ -381,10 +387,25 @@ def parse_line(
+     `platform`: the client's (session.create). Only "android" changes the
+     grammar: `press` takes one phone key (act/keys.py PHONE_KEYS), and move,
+     hold, release and copy are rejected with what to write instead.
++    `subgoals`: the client has a model of its own for small steps (capability
++    `subgoals`): `do "short step"` is a command. Lowercase `do` and a quoted
++    step only: "Do the next part..." stays prose.
+     """
+     s = _clean(line)
+     if not s or s.startswith("#") or s.startswith("//"):
+         return None
++    if subgoals and (dm := _DO_LINE.match(s)):
++        rest = dm.group(1).strip()
++        if rest[:1] not in ('"', "'"):
++            return None  # "do not ...", "do the taps": prose
++        if _unterminated_quote(rest) or not (len(rest) >= 2 and rest[-1] == rest[0]):
++            return Rejected(raw=s, reason='do needs one quoted step: do "Open Wi-Fi settings"', index=index)
++        text = _unquote(rest).strip()
++        if not (text and len(text) <= MAX_DO_CHARS and text.isprintable()):
++            return Rejected(
++                raw=s, reason=f"do needs one short step (1-{MAX_DO_CHARS} printable chars, one line)", index=index
++            )
++        return Command("do", {"text": text}, s, index)
+     m = re.match(r"([A-Za-z_]+)\b(.*)$", s)
+     if not m:
+         return None
+@@ -672,6 +693,7 @@ class LineParser:
+     space: str = PIXELS
+     elements: Any = None  # the element table shown to the model this turn
+     platform: str | None = None  # the client's (session.create); see parse_line
++    subgoals: bool = False  # the client runs `do "step"` (capability `subgoals`); see parse_line
+ 
+     def __post_init__(self) -> None:
+         if self.space not in COORDINATE_SPACES:
+@@ -711,6 +733,7 @@ class LineParser:
+                 index=self.count,
+                 elements=self.elements,
+                 platform=self.platform,
++                subgoals=self.subgoals,
+             )
+             if isinstance(p, Command):
+                 p = grid_to_frame(p, self.width, self.height)
+@@ -722,6 +745,7 @@ class LineParser:
+                 index=self.count,
+                 elements=self.elements,
+                 platform=self.platform,
++                subgoals=self.subgoals,
+             )
+         if p is None:
+             if stripped:
+diff --git a/src/freefall/safety/gate.py b/src/freefall/safety/gate.py
+index 8bef740..9c98693 100644
+--- a/src/freefall/safety/gate.py
++++ b/src/freefall/safety/gate.py
+@@ -1697,7 +1697,7 @@ WINDOWS_SAFE_COMBOS = [{"control", key} for key in ("l", "t", "f", "c", "a", "z"
+     {"control", "shift", "tab"},
+     {"control", "shift", "t"},
+ ]
+-CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
++CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open", "do"}
+ # Element commands are gated like the pixel commands they replace: `press #N`
+ # like a click (always risk-checked, with the element's role and name in the
+ # question), `type #N "..."` like type (deny rules too). `focus #N` only moves
+@@ -2065,6 +2065,12 @@ class SafetyGate:
+         help "Move to Trash", a Submit button); or a button in a dialog whose
+         title or text is risky (OK under "Delete Report 12?"), unless the
+         button backs out (Cancel, No)."""
++        if cmd.verb == "do":
++            # A step for the model on the phone: its words are all the gate
++            # knows of what will be tapped. A step that says send, delete,
++            # pay or sign in always asks; the phone's own gate still checks
++            # each tap of the step.
++            return "the step names a risky action" if risky(cmd.args["text"]) else ""
+         if under and risky(under):
+             return f"target is {under}"
+         for el in SafetyGate._elements(cmd, targets):
+@@ -2156,7 +2162,10 @@ class SafetyGate:
+         # A text-only decider cannot see a pixel target either (it scored
+         # `click 812 640` in "reply to Bob" 0.03), so it never scores below this.
+         decided = score if answers is not None else None
+-        answers = await self.fallback.decide([question], text=text if not what or is_focus_key(cmd) else action)
++        # A `do` step says what it does in its own words: the action alone
++        # decides, like a named element.
++        alone = (what and not is_focus_key(cmd)) or cmd.verb == "do"
++        answers = await self.fallback.decide([question], text=action if alone else text)
+         backend = backend or "local"
+         ms = (time.perf_counter() - t0) * 1000
+         a = risk_answer(answers, question.name)
+diff --git a/src/freefall/server/dispatch.py b/src/freefall/server/dispatch.py
+index 3f2b887..1bcddc6 100644
+--- a/src/freefall/server/dispatch.py
++++ b/src/freefall/server/dispatch.py
+@@ -327,7 +327,10 @@ class WireSink(Executor):
+             # after recovery this line still belongs to its pre-hold frame.
+             return ExecResult(cmd, error=s.held_message())
+         s.sent_cmd_id = s.cmd_id
+-        reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
++        # A `do` step is several screens of work for the model on the phone,
++        # not one input event: the client answers when that model is done.
++        wait_s = DO_REPLY_S if cmd.verb == "do" else 30
++        reply = await s.request(s.cmd_id, "computer.commands", wait_s, cmds=[item])
+         if not reply or reply.get("ok") is not True:
+             return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+         if cmd.verb in MUTATING:
+@@ -383,7 +386,16 @@ RECOVERY_HINTS = {
+     "does. Click it by its position, or type into it with type #N; if it really needs focus, say so with say "
+     "and ask the user to switch to Drive mode.",
+ }
++# The one refusal after which input may have been posted: a `do` step the
++# phone's model did not finish (it gave up, ran out of steps, or the phone has
++# no such model now). Whatever it tapped is on the next screenshot, and going
++# on from there is what the planner is for.
++RECOVERY_HINTS["step_not_done"] = (
++    "the model on the phone did not finish that step, and it may have tapped or scrolled on the way. Look at "
++    "the new screenshot and make the taps yourself; do not hand the same step over again."
++)
+ MAX_RECOVERIES = 2  # refusals in a row before the task stops
++DO_REPLY_S = 150  # how long a client may take to answer a `do` line
+ FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
+ 
+ 
+@@ -660,9 +672,11 @@ class SessionBrain(Brain):
+         # The table read for this frame, as a planner turn waits for it
+         # (BrainLoop._turn): the client sends it just after the frame.
+         table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+-        platform = self.cfg.platform
++        platform, subgoals = self.cfg.platform, self.cfg.subgoals
+         commands = [
+-            parse_line(line, width=frame.width, height=frame.height, elements=table, platform=platform)
++            parse_line(
++                line, width=frame.width, height=frame.height, elements=table, platform=platform, subgoals=subgoals
++            )
+             for line in lines
+         ]
+         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
+diff --git a/src/freefall/server/session.py b/src/freefall/server/session.py
+index f817409..90f72de 100644
+--- a/src/freefall/server/session.py
++++ b/src/freefall/server/session.py
+@@ -1028,6 +1028,9 @@ class Session:
+                 # draws (capability `draw`) gets shapes, cards and ink.
+                 draw="draw" in self.capabilities and not self.local,
+                 draw_visible="draw.visible" in self.capabilities and not self.local,
++                # A phone client with a model of its own for small steps
++                # (capability `subgoals`): the planner may write `do "step"`.
++                subgoals="subgoals" in self.capabilities and not self.local and self.platform == "android",
+             ),
+         )
+         if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
+diff --git a/tests/test_phone_steps.py b/tests/test_phone_steps.py
+new file mode 100644
+index 0000000..4643777
+--- /dev/null
++++ b/tests/test_phone_steps.py
+@@ -0,0 +1,176 @@
++"""Capability `subgoals` on platform android: the phone has a small model of
++its own, and the planner hands it one named step with `do "short step"`. The
++line exists only for such a client; everywhere else "do ..." is prose, as it
++always was."""
++
++import asyncio
++
++import pytest
++
++from brain_host import as_brain_host
++from test_android_platform import phone_session
++
++from freefall.brain.loop import moves_focus
++from freefall.brain.prompt import system_prompt
++from freefall.commands import MAX_DO_CHARS, MUTATING, Command, LineParser, Rejected, parse_line
++from freefall.safety.gate import SafetyGate
++from freefall.server.dispatch import DO_REPLY_S, recoverable
++
++
++def do(line, **kw):
++    return parse_line(line, platform="android", subgoals=True, **kw)
++
++
++def test_do_is_a_command_only_with_the_capability():
++    cmd = do('do "Open Network & internet"')
++    assert isinstance(cmd, Command) and cmd.verb == "do" and cmd.args == {"text": "Open Network & internet"}
++    assert cmd.raw == 'do "Open Network & internet"'
++    # Without the capability, on a phone or a computer, the line is prose.
++    assert parse_line('do "Open Network & internet"', platform="android") is None
++    assert parse_line('do "Open Network & internet"') is None
++    assert parse_line('do "Open Network & internet"', platform="macos") is None
++
++
++@pytest.mark.parametrize(
++    "line",
++    [
++        "do not tap the red button",
++        "Do the next part in Settings",
++        'Do "Open Wi-Fi"',
++        "do the taps yourself",
++        "done",
++        "double 5 5 is a tap",
++        "dock",
++    ],
++)
++def test_prose_and_other_words_stay_what_they_were(line):
++    got = do(line, width=10, height=10)
++    assert not (isinstance(got, Command) and got.verb == "do"), got
++    assert got == parse_line(line, width=10, height=10, platform="android")
++
++
++@pytest.mark.parametrize(
++    "line",
++    ['do ""', 'do "   "', 'do "' + "x" * (MAX_DO_CHARS + 1) + '"', 'do "two\\nlines"', 'do "cut off', 'do "a" and "b'],
++)
++def test_a_step_that_is_empty_long_or_broken_is_rejected(line):
++    got = do(line)
++    assert isinstance(got, Rejected), got
++    assert "do needs one" in got.reason
++
++
++def test_the_ways_a_model_writes_the_line():
++    for line in ("do 'Open Wi-Fi'", '- do "Open Wi-Fi"', '1. do "Open Wi-Fi"', 'do: "Open Wi-Fi"', 'do("Open Wi-Fi")'):
++        cmd = do(line)
++        assert isinstance(cmd, Command) and cmd.args == {"text": "Open Wi-Fi"}, line
++    assert do('do "' + "x" * MAX_DO_CHARS + '"').args["text"] == "x" * MAX_DO_CHARS
++
++
++def test_the_streaming_parser_takes_the_capability():
++    with_steps = LineParser(width=100, height=100, platform="android", subgoals=True)
++    out = with_steps.feed('do "Open Display"\nclick 5 5\n')
++    assert [c.verb for c in out] == ["do", "click"]
++    without = LineParser(width=100, height=100, platform="android")
++    assert [c.verb for c in without.feed('do "Open Display"\nclick 5 5\n')] == ["click"]
++    assert without.prose == ['do "Open Display"']
++
++
++def test_do_changes_the_screen_and_may_move_focus():
++    assert "do" in MUTATING
++    assert moves_focus(do('do "Open Display"'))
++
++
++def test_the_prompt_offers_do_only_to_a_phone_with_the_capability():
++    with_steps = system_prompt(platform="android", subgoals=True)
++    assert 'do "short step"' in with_steps and "small, fast model of its own" in with_steps
++    assert "A do line ends your turn" in with_steps
++    assert "Never use do for anything that sends" in with_steps
++    plain = system_prompt(platform="android")
++    assert 'do "' not in plain and "model of its own" not in plain
++    for platform in ("macos", "windows", "linux"):
++        assert system_prompt(platform=platform, subgoals=True) == system_prompt(platform=platform), platform
++    # Guide never acts, so it never hands a step over either.
++    assert system_prompt(platform="android", guide=True, subgoals=True) == system_prompt(platform="android", guide=True)
++
++
++def test_the_gate_checks_a_step_and_always_asks_for_a_risky_one(monkeypatch):
++    as_brain_host(monkeypatch, "android")
++    gate = SafetyGate(platform="android")
++    plain = do('do "Open Network & internet"')
++    assert gate.needs_risk_check(plain)
++    assert gate.floor(plain) == ""
++    assert asyncio.run(gate.assess(plain, context="Task: turn on airplane mode")).action == "allow"
++    for step in ("Tap Send", "Delete the conversation", "Pay now", "Sign in with the saved password"):
++        risky = do(f'do "{step}"')
++        assert gate.floor(risky) == "the step names a risky action", step
++        assert asyncio.run(gate.assess(risky)).action == "confirm", step
++
++
++def test_a_harmless_step_is_not_asked_about_because_the_task_says_send(monkeypatch):
++    # The offline check reads a pixel click together with the task, since the
++    # click says nothing about its target. A step says what it does.
++    as_brain_host(monkeypatch, "android")
++    gate = SafetyGate(platform="android")
++    verdict = asyncio.run(gate.assess(do('do "Open the Photos tab"'), context="Task: send Bob the holiday photo"))
++    assert verdict.action == "allow"
++
++
++def test_a_step_that_did_not_finish_is_something_the_planner_recovers_from():
++    hint = recoverable("step_not_done: no result after 30 steps", "background")
++    assert hint and "make the taps yourself" in hint and "may have tapped" in hint
++    assert recoverable("step_not_done", "drive") is None  # as for every refusal in Drive
++    assert DO_REPLY_S > 30
++
++
++CAPS = ("ax.elements", "subgoals")
++
++
++def test_a_step_is_sent_to_the_phone_and_the_turn_ends_there(monkeypatch):
++    told, lines = asyncio.run(
++        phone_session(
++            monkeypatch,
++            ['open "Settings"\n', 'do "Open Network & internet"\nclick 5 5\npress back\n', 'done "open"\n'],
++            lambda line: dict(observed={"via": "pid-events", "open": "app"}) if "open " in line else {},
++            capabilities=CAPS,
++        )
++    )
++    assert lines == ['open "Settings"', 'do "Open Network & internet"', 'done "open"']
++    assert 'do "short step"' in told[0]
++    assert 'do "Open Network & internet" (ok)' in told[2]
++    assert "The 2 line(s) after the do line did not run: 'click 5 5'; 'press back'" in told[2]
++
++
++def test_without_the_capability_the_model_is_not_offered_do_and_the_line_is_prose(monkeypatch):
++    told, lines = asyncio.run(phone_session(monkeypatch, ['do "Open Network & internet"\npress back\n', 'done "ok"\n']))
++    assert lines == ["press back", 'done "ok"']
++    assert not any('do "short step"' in t for t in told)
++
++
++def test_a_step_the_phone_did_not_finish_goes_back_to_the_planner(monkeypatch):
++    def answer(line):
++        return dict(ok=False, error="step_not_done: gave up") if line.startswith("do ") else {}
++
++    told, lines = asyncio.run(
++        phone_session(
++            monkeypatch, ['do "Open Hotspot"\n', "click 60 120\n", 'done "opened by hand"\n'], answer, capabilities=CAPS
++        )
++    )
++    assert lines == ['do "Open Hotspot"', "click 60 120", 'done "opened by hand"']
++    assert 'do "Open Hotspot" did not run (step_not_done)' in told[1]
++    assert "make the taps yourself" in told[1]
++
++
++def test_a_third_unfinished_step_in_a_row_stops_the_task(monkeypatch):
++    def answer(line):
++        return dict(ok=False, error="step_not_done: gave up") if line.startswith("do ") else {}
++
++    turns = ['do "Open Hotspot"\n', 'do "Open the hotspot page"\n', 'do "Find Hotspot"\n', 'done "never"\n']
++    told, lines = asyncio.run(phone_session(monkeypatch, turns, answer, capabilities=CAPS))
++    assert lines == ['do "Open Hotspot"', 'do "Open the hotspot page"', 'do "Find Hotspot"']
++    assert len(told) == 3
++
++
++def test_a_risky_step_is_asked_about_and_not_sent_when_the_user_says_no(monkeypatch):
++    # phone_session answers every confirmation with no.
++    told, lines = asyncio.run(phone_session(monkeypatch, ['do "Tap Send"\n', 'done "not sent"\n'], capabilities=CAPS))
++    assert 'do "Tap Send"' not in lines

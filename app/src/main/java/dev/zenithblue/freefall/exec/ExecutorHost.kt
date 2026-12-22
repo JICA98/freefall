@@ -143,6 +143,14 @@ class ExecutorHost(private val h: Harness) {
         return true
     }
 
+    /** The controller takes a subgoal back. The executor answers with `exec_end`, result `cancelled`. */
+    fun cancel(sg: String): Boolean {
+        if (!bound) return false
+        waitingSubgoal = null
+        h.local.broadcast(dev.zenithblue.freefall.net.Protocol.subgoalCancel(sg))
+        return true
+    }
+
     fun onStep(m: Inbound.ExecStep) {
         lastStep = m
     }

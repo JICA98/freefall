@@ -378,6 +378,30 @@ class ResultTest(unittest.TestCase):
         self.assertEqual("app", b.observed({"open_app": "A"})["open"])
         self.assertEqual("url", b.observed({"open_url": "https://a"})["open"])
 
+    def test_a_step_line(self):
+        self.assertEqual(("do", {"text": "Open Wi-Fi settings"}), (b.parse_line('do "Open Wi-Fi settings"').verb, b.parse_line('do "Open Wi-Fi settings"').args))
+        self.assertEqual({"text": "Open the Display page"}, b.parse_line("do: 'Open  the\tDisplay page'").args)
+        self.assertEqual(b.MAX_STEP_TEXT, len(b.parse_line('do "' + "x" * 900 + '"').args["text"]))
+        with self.assertRaises(b.Unsupported):
+            b.parse_line('do ""')
+
+    def test_how_a_step_ended_in_the_brains_words(self):
+        self.assertIsNone(b.step_error({"type": "exec_end", "result": "done", "text": "Open Display"}))
+        self.assertEqual("step_not_done: no such switch on this screen", b.step_error({"result": "escalate", "text": "no such switch\non this   screen"}))
+        self.assertEqual("step_not_done: the phone's model gave up", b.step_error({"result": "escalate", "text": ""}))
+        self.assertEqual("step_not_done: it took too long", b.step_error({"result": "timeout"}))
+        self.assertEqual("step_not_done: no model runs on the phone now", b.step_error({"result": "none"}))
+        self.assertEqual("step_not_done: another step replaced it", b.step_error({"result": "replaced"}))
+        self.assertEqual("step_not_done: the phone's safety gate refused a tap (send)", b.step_error({"result": "failed", "text": "blocked:send"}))
+        self.assertEqual("step_not_done: the app refused an action (bad_action)", b.step_error({"result": "failed", "text": "bad_action"}))
+        # The user stopping it is a stop, as for any other line: the planner does not go on.
+        for end in ({"result": "stopped"}, {"result": "failed", "text": "stopped"}, {"result": "failed", "text": "paused"}, {"result": "failed", "text": "cancelled_by_user"}):
+            self.assertTrue(b.step_error(end).startswith("stopped: "), end)
+        # What the phone's model wrote is cut short and kept on one line.
+        long = b.step_error({"result": "escalate", "text": "a\u0007b " * 100})
+        self.assertLessEqual(len(long), len("step_not_done: ") + 120)
+        self.assertTrue(long.isprintable())
+
     def test_frame_size(self):
         self.assertEqual((302, 672), b.frame_size(1080, 2400, 672))
         self.assertEqual((672, 302), b.frame_size(2400, 1080, 672))
@@ -457,7 +481,8 @@ class StandInBrain:
             result = await self.command(step)
             if not result["ok"]:
                 state = "stopped"
-                break
+                if not getattr(self, "keep_going", False):
+                    break
             await asyncio.sleep(0.15)  # the next "turn": the bridge sends its fresh frame meanwhile
         await self.emit("computer.label.updated", label="Listening")
         await self.emit("task.updated", task_id=1, state=state, title=text, notes=[], origin="user")
@@ -701,6 +726,115 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: brain.of("draw.event"))
         self.assertEqual([{"kind": "dismissed", "ids": ["hint"], "by": "user"}], brain.of("draw.event"))
 
+    # ---- steps for the model on the phone (docs/13, phase 3)
+
+    STEP = "Open Network & internet"
+
+    async def test_a_step_goes_to_the_phones_model_and_the_brain_sees_the_screen_after_it(self):
+        brain = StandInBrain(['open "Settings"', f'do "{self.STEP}"'])
+        phone = FakePhone()
+        phone.executor = {self.STEP: [{"tap": "e12"}]}
+        await self.start(brain, phone, text="show me the network settings")
+        self.assertEqual("done", await asyncio.wait_for(self.ended, 15))
+        self.assertEqual(["ax.elements", "draw", "subgoals"], brain.of("session.create")[0]["capabilities"])
+        self.assertEqual([{"v": 1, "type": "subgoal", "sg": "g1", "subgoal": self.STEP, "goal": "show me the network settings"}], phone.subgoals)
+        self.assertEqual([True, True], [r["ok"] for r in brain.results])
+        self.assertEqual("network", phone.screen)
+        self.assertEqual([], phone.cancelled)
+        self.assertIn("Airplane mode", json.dumps(brain.of("ax.elements")[-1]))  # a frame after the step
+        # No frame went out while the phone's model was at work: every table has its frame.
+        self.assertEqual([m["seq"] for m in brain.of("media.frame.meta")], [t["frame_seq"] for t in brain.of("ax.elements")])
+
+    async def test_a_phone_without_its_own_model_is_not_offered_steps(self):
+        brain = StandInBrain([f'do "{self.STEP}"'])
+        phone = FakePhone()
+        await self.start(brain, phone, text="go")
+        self.assertEqual("stopped", await asyncio.wait_for(self.ended, 15))
+        self.assertEqual(["ax.elements", "draw"], brain.of("session.create")[0]["capabilities"])
+        # A brain that sends the line all the same gets a refusal; the phone hears nothing of it.
+        self.assertEqual("bad_command: this phone has no model for steps", brain.results[0]["error"])
+        self.assertEqual([], phone.subgoals)
+
+    async def test_steps_can_be_switched_off(self):
+        brain = StandInBrain(['open "Settings"'])
+        phone = FakePhone()
+        phone.executor = {}
+        await self.start(brain, phone, text="go", steps="off")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual(["ax.elements", "draw"], brain.of("session.create")[0]["capabilities"])
+
+    async def test_a_step_the_phones_model_gives_up_on_goes_back_to_the_planner(self):
+        brain = StandInBrain(['open "Settings"', 'do "Open Hotspot"'])
+        phone = FakePhone()
+        phone.executor = {"Open Hotspot": "escalate: nothing here is called Hotspot"}
+        await self.start(brain, phone, text="go")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual("step_not_done: nothing here is called Hotspot", brain.results[1]["error"])
+        self.assertEqual("settings", phone.screen)
+        self.assertEqual([], phone.cancelled)  # it ended by itself
+        self.assertGreater(len(brain.of("media.frame.meta")), 2)  # and the planner gets the screen as it is now
+
+    async def test_a_step_that_takes_too_long_is_taken_back(self):
+        brain = StandInBrain(['do "Find the thing"'])
+        phone = FakePhone()
+        phone.executor = {"Find the thing": "hang"}
+        old, b.STEP_SECONDS = b.STEP_SECONDS, 0.3
+        try:
+            await self.start(brain, phone, text="go")
+            await asyncio.wait_for(self.ended, 15)
+        finally:
+            b.STEP_SECONDS = old
+        self.assertEqual("step_not_done: it took too long", brain.results[0]["error"])
+        self.assertEqual(["g1"], phone.cancelled)
+
+    async def test_a_phone_whose_model_did_not_load_says_so_once(self):
+        brain = StandInBrain(['do "Open Display"', 'do "Open Display"'])
+        brain.keep_going = True
+        phone = FakePhone()
+        phone.executor = {"Open Display": "unavailable"}
+        await self.start(brain, phone, text="go")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual(["step_not_done: no model runs on the phone now"] * 2, [r["error"] for r in brain.results])
+        self.assertEqual(1, len(phone.subgoals))  # the second step was not even sent
+
+    async def test_an_executor_that_went_away_after_hello(self):
+        async def gone(_brain):
+            phone.executor = None
+
+        brain = StandInBrain([gone, 'do "Open Display"'])
+        phone = FakePhone()
+        phone.executor = {}
+        await self.start(brain, phone, text="go")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual("step_not_done: no model runs on the phone now", brain.results[0]["error"])
+
+    async def test_a_touch_by_the_user_ends_the_step_and_takes_it_back(self):
+        brain = StandInBrain(['do "Find the thing"'])
+        phone = FakePhone()
+        phone.executor = {"Find the thing": "hang"}
+        await self.start(brain, phone, text="go")
+        await self.until(lambda: phone.subgoals)
+        await phone.touch()
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual("stopped: the user touched the phone", brain.results[0]["error"])
+        self.assertEqual(["g1"], phone.cancelled)
+        nack = brain.of("computer.input.nack")[0]
+        self.assertEqual(("user-input", ["c_000000000001"]), (nack["scope"], nack["cmd_ids"]))
+
+    async def test_dry_run_hands_no_step_over(self):
+        brain = StandInBrain([f'do "{self.STEP}"'])
+        phone = FakePhone()
+        phone.executor = {self.STEP: [{"tap": "e12"}]}
+
+        async def dry(brain_, line=f'do "{self.STEP}"'):
+            await brain_.command(line, mode="dry-run")
+
+        brain.script = [dry]
+        await self.start(brain, phone, text="go", mode="dry-run")
+        await asyncio.wait_for(self.ended, 15)
+        self.assertEqual([True], [r["ok"] for r in brain.results])
+        self.assertEqual(([], []), (phone.subgoals, phone.acts))
+
     async def test_dry_run_plans_and_does_nothing(self):
         async def planned(brain):
             result = await brain.command("click 10 10", mode="dry-run")
@@ -901,6 +1035,50 @@ class RealBrainTest(unittest.IsolatedAsyncioTestCase):
         item = draws[0]["items"][0]
         self.assertEqual(("circle", "e12", "Tap here"), (item["kind"], item["target"], item["label"]))
         self.assertEqual([{"open_app": "Settings"}], phone.acts)
+
+    # ---- steps for the model on the phone (brain/patches/0002)
+
+    async def test_the_planner_hands_a_step_to_the_phones_model(self):
+        # A do line ends the turn: the `press back` after it never runs.
+        url = await self.brain('open "Settings"\n---\ndo "Open Network & internet"\npress back\n---\ndone "The network settings are open"\n')
+        phone = FakePhone()
+        phone.executor = {"Open Network & internet": [{"tap": "e12"}]}
+        ended = await self.ask(url, phone, "show me the network settings please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"open_app": "Settings"}, {"tap": "e12"}], phone.acts)
+        self.assertEqual("network", phone.screen)
+        self.assertEqual(("Open Network & internet", "show me the network settings please"), (phone.subgoals[0]["subgoal"], phone.subgoals[0]["goal"]))
+        create = next(m["msg"]["data"] for m in self.log() if m["dir"] == "to_brain" and m["msg"]["type"] == "session.create")
+        self.assertIn("subgoals", create["capabilities"])
+
+    async def test_a_step_the_phone_does_not_finish_is_done_by_the_planner(self):
+        url = await self.brain('open "Settings"\n---\ndo "Open Hotspot"\n---\npress #2\n---\ndone "opened by hand"\n')
+        phone = FakePhone()
+        phone.executor = {}
+        ended = await self.ask(url, phone, "show me the hotspot settings please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"open_app": "Settings"}, {"tap": "e12"}], phone.acts)
+        self.assertEqual(1, len(phone.subgoals))
+        self.assertTrue(any("step_not_done" in line for line in self.said), self.said)
+
+    async def test_without_a_model_on_the_phone_do_is_no_command(self):
+        url = await self.brain('do "Open Network & internet"\n---\nopen "Settings"\n---\ndone "ok"\n')
+        phone = FakePhone()
+        ended = await self.ask(url, phone, "show me the network settings please")
+        self.assertEqual("done", ended, self.said)
+        self.assertEqual([{"open_app": "Settings"}], phone.acts)
+        self.assertEqual([], phone.subgoals)
+
+    async def test_a_step_that_names_a_send_is_asked_about_first(self):
+        url = await self.brain('do "Tap Send"\n---\ndone "ok"\n')
+        phone = FakePhone()
+        phone.executor = {"Tap Send": [{"tap": "e3"}]}
+        phone.answers = False
+        ended = await self.ask(url, phone, "finish the message for me please")
+        self.assertEqual("stopped", ended, self.said)
+        self.assertEqual(1, len(phone.asked))
+        self.assertIn("Tap Send", phone.asked[0]["text"])
+        self.assertEqual(([], []), (phone.subgoals, phone.acts))
 
     async def test_an_instant_command_needs_no_model(self):
         url = await self.brain('done "the script was not needed"\n')

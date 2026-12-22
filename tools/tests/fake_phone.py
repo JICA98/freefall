@@ -58,6 +58,14 @@ class FakePhone:
         # None lets the time run out, "old" is an app from before `ask`.
         self.answers: Any = True
         self.asked: list[dict] = []
+        # The on-device executor. None: this phone has none. Otherwise what its model makes of
+        # a subgoal, by the subgoal's text: a list of actions it takes one screen at a time and
+        # then says done; "escalate" (it gives up); "hang" (it never ends); "unavailable" (the
+        # model could not be loaded). A subgoal it does not know is escalated.
+        self.executor: dict[str, Any] | None = None
+        self.subgoals: list[dict] = []
+        self.cancelled: list[str] = []
+        self._steps: dict[str, asyncio.Task] = {}
 
     # ---- what it shows
 
@@ -149,6 +157,31 @@ class FakePhone:
     async def touch(self) -> None:
         await self.send({"v": 1, "type": "paused", "by": "user", "t_ns": 0})
 
+    async def execute(self, sg: str, subgoal: str) -> None:
+        """The executor at work on one subgoal: an action per settled screen, then its end."""
+        plan = (self.executor or {}).get(subgoal, "escalate")
+        if plan == "unavailable":
+            await self.send({"v": 1, "type": "exec_status", "state": "unavailable", "detail": "the model file is damaged", "model": ""})
+            return
+        if plan == "hang":
+            await asyncio.sleep(3600)
+        steps = 0
+        if isinstance(plan, list):
+            for action in plan:
+                steps += 1
+                self.acts.append(action)
+                err = self.apply(action)
+                await self.send({"v": 1, "type": "exec_step", "sg": sg, "step": steps, "seq": self.seq, "aid": f"x{steps}", "ok": err is None, "out": json.dumps({"a": [action]})})
+                await asyncio.sleep(0.01)
+                await self.send(self.state())
+                if err in ("stopped", "cancelled_by_user") or (err or "").startswith("blocked"):
+                    await self.send({"v": 1, "type": "exec_end", "sg": sg, "result": "failed", "text": err, "steps": steps})
+                    return
+            await self.send({"v": 1, "type": "exec_end", "sg": sg, "result": "done", "text": subgoal, "steps": steps + 1})
+        else:
+            text = plan[len("escalate:"):].strip() if isinstance(plan, str) and plan.startswith("escalate:") else "nothing on this screen is called that"
+            await self.send({"v": 1, "type": "exec_end", "sg": sg, "result": "escalate", "text": text, "steps": 1})
+
     async def run(self, url: str) -> None:
         import websockets  # noqa: PLC0415
 
@@ -159,6 +192,8 @@ class FakePhone:
                 hello["token"] = self.token
             if self.instructions:
                 hello["instructions"] = self.instructions
+            if self.executor is not None:
+                hello["executor"] = True
             await self.send(hello)
             await self.send(self.state())
             async for raw in ws:
@@ -191,6 +226,18 @@ class FakePhone:
             if (list(self.stack), self.dark, self.search) != before:
                 await asyncio.sleep(0.01)
                 await self.send(self.state())
+        elif t == "subgoal":
+            self.subgoals.append(msg)
+            if self.executor is None:
+                await self.send({"v": 1, "type": "error", "reason": "subgoal: no on-device executor runs on this phone (On-device: off)"})
+            else:
+                self._steps[msg["sg"]] = asyncio.create_task(self.execute(msg["sg"], msg["subgoal"]))
+        elif t == "subgoal_cancel":
+            self.cancelled.append(msg.get("sg", ""))
+            task = self._steps.pop(msg.get("sg", ""), None)
+            if task and not task.done():
+                task.cancel()
+                await self.send({"v": 1, "type": "exec_end", "sg": msg["sg"], "result": "cancelled", "text": "", "steps": 0})
         elif t == "ask":
             self.asked.append(msg)
             if self.answers == "old":

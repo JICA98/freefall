@@ -22,6 +22,7 @@ it into `brain/.venv`. Nothing of the brain is copied into this repository excep
 | Patch | What it does |
 |---|---|
 | `0001-android-platform` | A fourth platform, `android`. The planner's prompt is about a phone (taps, swipes, apps opened by name, no shortcuts, no pointer). `press` takes one phone key: back, home, recents, notifications, quick_settings or enter. `move`, `hold`, `release`, `copy`, every other key and every key combination are turned away **inside the brain** when the line is read, with what to write instead, so the model reads why and the task goes on. The brain's gate treats the navigation keys like Escape; Enter is still checked. "go back", "home", "recent apps" and "show notifications" need no model. Computers behave as before; the patch's own tests check both. |
+| `0002-phone-steps` | A capability, `subgoals`, for a phone client that has a small model of its own. The planner may then write `do "short step"`, and that model makes the taps. The line exists only for such a client; it ends the planner's turn; the brain's gate checks it and always asks for a step whose words name a send, a delete, a payment or a sign-in; a step that was not finished goes back to the planner (`step_not_done`), twice in a row at most. See "Steps for the model on the phone". |
 
 Each patch is a commit made in a checkout of the pinned commit (`git format-patch`), so it can be
 offered to that project as it is. The brain's own test suite (5,256 tests at the pinned commit) was
@@ -76,6 +77,7 @@ FREEFALL_FAKE_SCRIPT_FILE=/tmp/plan.txt brain/.venv/bin/freefall serve --provide
 | `client.state` | ← | the focused node | so the brain's gate knows where Enter would go |
 | `input.text.append` | ← | `user_text` | sent after a fresh frame |
 | `computer.commands` | → | `act` | one line each, see below |
+| `do "step"` in `computer.commands` | → | `subgoal`, then `exec_end` back | see "Steps for the model on the phone" |
 | `computer.command.results` | ← | `action_result` | followed by a fresh frame, changed screen or not |
 | `computer.input.nack` | ← | `paused` by the user, `stopped` | the user's touch stops the brain's plan too |
 | `say` | → | `say` | |
@@ -155,6 +157,41 @@ its Guide mode ("show me how"). The brain has many shapes and options; the app h
 the brain's own clients let it fade. Colours, widths, speeds and icons are dropped. A drawing is
 answered as shown, never as an action, and no new frame follows it.
 
+## Steps for the model on the phone
+
+With the on-device executor (docs/09) the planner does not have to write every tap. When the app's
+`hello` says that an executor runs on the phone (`"executor":true`), the bridge tells the brain so
+(capability `subgoals`), and the planner may write
+
+```
+do "Open Network & internet"
+```
+
+The bridge sends the step to the app as a `subgoal`, with the user's request as its `goal`. The
+phone's model then acts on each settled screen, with no round trip to the planner, until it says
+`done` or gives up. The bridge waits for the app's `exec_end` (docs/04) and answers the brain:
+
+| How the step ended | What the brain gets |
+|---|---|
+| the phone's model said `done` | ok, and a fresh frame |
+| it gave up (`escalate`), ran out of steps or repeated itself | `step_not_done`, with its reason |
+| the app's safety gate refused one of its taps | `step_not_done` |
+| no answer in 120 s | the step is taken back (`subgoal_cancel`), `step_not_done` |
+| the model on the phone is not there after all | `step_not_done` |
+| the user touched the phone or pressed stop | the step is taken back and the brain's task stops, as for any line |
+
+After `step_not_done` the planner is told that the step did not finish and may have tapped on the
+way, and to make the taps itself from the new screenshot. A third unfinished step in a row stops
+the task.
+
+Who checks what: the brain's gate sees the step's words, and asks the user (on the phone) for one
+that names a send, a delete, a payment or a sign-in. It cannot see the taps. Those are checked
+where they happen: every action of the phone's model goes through the app's own gate like any
+other action, and that gate asks the user where it has to. The planner's prompt also tells it to
+make such taps itself.
+
+`--steps off` keeps the planner on single taps even when the phone has a model.
+
 ## Two safety gates
 
 The brain checks each line before it sends it. The app checks each action before it does it, and
@@ -183,7 +220,10 @@ app and pass the same one to the bridge.
    whatever is in front. Nothing in the brain had to change for that.
 2. **A screenshot on every turn.** The app's design sends text states; the brain wants a picture
    too. That costs time and image tokens on each turn.
-3. **The on-device executor is not used.** The brain's planner writes every single action.
+3. **When to hand over a step is the planner's guess.** The prompt tells it what the phone's
+   model is good for (a named thing on this screen or one screen away), from how that model was
+   trained (docs/11). Whether a real planner follows that well, and how often the small model
+   finishes what it is given, is not known: both have only met scripted stand-ins of each other.
 4. **No voice.** The brain takes audio; the app's microphone button sends none yet.
 5. **A double tap is two taps** sent one after the other; the app has no action that guarantees
    their timing.
@@ -201,13 +241,28 @@ app and pass the same one to the bridge.
   tests run in `brain/.venv`: an app is opened, an element pressed, text typed, a point tapped, a
   list scrolled, the phone's keys pressed, desktop lines turned away by the brain without ending
   the task, "go back" done without a model, the brain's question answered yes and no on the phone,
-  a drawing shown, and the task finished. The CI job `brain` runs these on every pull request.
+  a drawing shown, a step handed to the phone's model (finished, given up on and then done by
+  the planner, not offered to a phone without a model, asked about when it names a send), and the
+  task finished. The CI job `brain` runs these on every pull request.
 
 The brain's own tests, with the patches applied, in a checkout of the pinned commit on Linux:
-`tests/test_android_platform.py` (new, 48 tests) passes, and the whole suite gives the same result
-as before the patches, 2 failures that come from the machine it ran on (it ran as root, and through
-a proxy) and are there without the patches too. Its Rust protocol crates build and pass with the
+`tests/test_android_platform.py` (new, 48 tests) and `tests/test_phone_steps.py` (new, 26 tests)
+pass, and the whole suite gives the same result as before the patches, 2 failures that come from
+the machine it ran on (it ran as root, and through a proxy) and are there without the patches too. Its Rust protocol crates build and pass with the
 new platform. Its Swift app was not built (no Mac here); the patch does not touch it.
 
+On an emulator, `tools/device_test.py` (the CI job `device`, which runs with the label
+`device-test` or `device-test-quick`) has two checks for this page:
+
+- `ask`: the question sheet comes up for `ask`; no answer and Cancel are a no, a tap on Allow is a
+  yes.
+- `bridge`: the patched brain, with its scripted offline model, plans one request, and the real
+  bridge carries it out through the app: Settings is opened by name, one step goes to the
+  on-device executor with the model of docs/11 (`do "Open Network & internet"`), the home key is
+  pressed, and the task ends. The app stays connected to the test script, which passes every
+  message between the app and the bridge unchanged; the app dialling the bridge's address itself
+  is the one part this does not exercise. What passes the check is the path. Whether the small
+  model finished its step is written into the report and is not what passes it.
+
 Not tested: any real model as the planner (no key is used anywhere in this repository's checks),
-and the phone.
+and a real phone.

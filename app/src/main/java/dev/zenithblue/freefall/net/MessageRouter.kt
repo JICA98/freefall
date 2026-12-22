@@ -113,6 +113,9 @@ class MessageRouter(private val h: Harness) {
                     broadcast(Protocol.error("subgoal: no on-device executor runs on this phone (${h.executor.line()})"))
                 }
             }
+            is Inbound.SubgoalCancel -> {
+                if (h.executor.cancel(m.sg)) h.timeline.add(tRecvNs, "exec", "subgoal ${m.sg.ifEmpty { "in work" }} taken back by the controller")
+            }
             is Inbound.ExecStep -> {
                 h.executor.onStep(m)
                 h.latencyLog.appendStep(m)
@@ -122,6 +125,10 @@ class MessageRouter(private val h: Harness) {
                         "prefill ${m.prefillMs} ms, generate ${m.generateMs} ms, total ${m.totalMs} ms" + if (m.ok) "" else " (action refused)",
                 )
                 h.controller.send(m.json)   // a planner may want the numbers too
+            }
+            is Inbound.ExecEnd -> {
+                h.timeline.add(tRecvNs, "exec", "subgoal ${m.sg} is over after ${m.steps} step(s): ${m.result}")
+                h.controller.send(Protocol.execEnd(m.sg, m.result, m.text, m.steps))   // a planner waits for this
             }
             is Inbound.ExecStatus -> {
                 h.executor.onStatus(m)

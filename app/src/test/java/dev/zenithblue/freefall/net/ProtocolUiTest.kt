@@ -115,4 +115,35 @@ class ProtocolUiTest {
             Protocol.hello("Pixel", "0.2.0", 1080, 2400, "t", "always dark theme"),
         )
     }
+
+    @Test
+    fun helloSaysWhenAnExecutorRunsOnThePhone() {
+        assertEquals(
+            """{"v":1,"type":"hello","device":"Pixel","app":"0.2.0","w":1080,"h":2400,"token":"t","executor":true}""",
+            Protocol.hello("Pixel", "0.2.0", 1080, 2400, "t", executor = true),
+        )
+    }
+
+    @Test
+    fun theEndOfASubgoalIsReadAndPassedOnInItsOwnWords() {
+        val m = Protocol.parseInbound("""{"v":1,"type":"exec_end","sg":"g4","result":"escalate","text":"no such switch here","steps":3,"more":"x"}""")
+        assertEquals(Inbound.ExecEnd("g4", "escalate", "no such switch here", 3), m)
+        m as Inbound.ExecEnd
+        assertEquals(
+            """{"v":1,"type":"exec_end","sg":"g4","result":"escalate","text":"no such switch here","steps":3}""",
+            Protocol.execEnd(m.sg, m.result, m.text, m.steps),
+        )
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"exec_end","sg":"g4","result":"won"}""") is Inbound.Invalid)
+        assertTrue(Protocol.parseInbound("""{"v":1,"type":"exec_end","sg":"g4"}""") is Inbound.Invalid)
+        val long = Protocol.parseInbound("""{"v":1,"type":"exec_end","sg":"g4","result":"done","text":"${"x".repeat(900)}","steps":-4}""") as Inbound.ExecEnd
+        assertEquals(Protocol.MAX_EXEC_TEXT, long.text.length)
+        assertEquals(0, long.steps)
+    }
+
+    @Test
+    fun aSubgoalCanBeTakenBack() {
+        assertEquals(Inbound.SubgoalCancel("g4"), Protocol.parseInbound("""{"v":1,"type":"subgoal_cancel","sg":"g4"}"""))
+        assertEquals(Inbound.SubgoalCancel(""), Protocol.parseInbound("""{"v":1,"type":"subgoal_cancel"}"""))
+        assertEquals("""{"v":1,"type":"subgoal_cancel","sg":"g4"}""", Protocol.subgoalCancel("g4"))
+    }
 }
