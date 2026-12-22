@@ -1571,6 +1571,9 @@ async def check_bridge(run: Run, ch: Check) -> None:
     if not py or not Path(py).is_file():
         ch.status, ch.detail = UNVERIFIED, "no brain was given (--brain-python, the Python of brain/setup.sh), so no planner ran"
         return
+    # The brain is started in a folder of its own. abspath, not resolve: the path has to stay
+    # the environment's own python, which is a link to the system's.
+    py = os.path.abspath(py)
     await hub.ensure_running()
     # The brain does not plan without a picture. check_frame switched capture off again when it was done.
     allowed = await allow_capture(run)
