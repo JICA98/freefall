@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The only network use is the WebSocket to the controller URL typed into the app. -->
+    <!-- Network use: the WebSocket to the controller URL typed into the app, and the download
+         of the on-device model when the user asks for it. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To warn before the model (about 812 MB) is downloaded over mobile data. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Screen capture on demand (get_frame) must run in a foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />

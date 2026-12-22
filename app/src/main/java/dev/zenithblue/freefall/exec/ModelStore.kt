@@ -23,6 +23,9 @@ class ModelStore(private val dir: File) {
 
     fun present(): Boolean = modelFile.isFile && modelFile.length() > MIN_BYTES
 
+    /** How much of an unfinished download is already on the phone; a new download continues from there. */
+    fun partBytes(): Long = if (partFile.isFile) partFile.length() else 0L
+
     /**
      * Copies [source] in as the model. With [expectedSha256] the copy is thrown away unless
      * its hash matches; without one the hash is only reported. The file that was there before
@@ -173,7 +176,7 @@ class ModelStore(private val dir: File) {
 
         /** Smaller than any real model, larger than an error page saved by mistake. */
         const val MIN_BYTES = 1024L
-        private const val REPORT_EVERY = 4L * 1024 * 1024
+        private const val REPORT_EVERY = 1L * 1024 * 1024
 
         fun normalizeSha(s: String): String? = s.trim().lowercase().takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
 
