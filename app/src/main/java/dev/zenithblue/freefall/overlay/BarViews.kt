@@ -137,26 +137,126 @@ class MicStub {
     }
 }
 
-/** The thin line along the bar's bottom edge that moves while the agent works. */
-class ShimmerView(context: Context, var color: Int) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+/**
+ * Freefall's mark at the left end of the bar, and what the agent is doing right now:
+ *  - ready: a dot resting in a ring;
+ *  - working: the dot falls through the ring, again and again;
+ *  - listening: three bars that follow the voice;
+ *  - paused: the ring turns amber around a pause sign;
+ *  - stopped: ring and dot, greyed, the dot on the ground.
+ * One state fades into the next. With animations switched off each state is a still picture.
+ */
+class OrbView(context: Context, var color: Int, private val level: () -> Float) : View(context) {
+    enum class Mode { READY, WORKING, LISTENING, PAUSED, STOPPED }
 
+    var dim: Int = color
+    var amber: Int = color
     var animated = true
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var mode = Mode.READY
+        set(value) {
+            if (field == value) return
+            from = field
+            field = value
+            changedAt = SystemClock.uptimeMillis()
+            invalidate()
+        }
+
+    private var from = Mode.READY
+    private var changedAt = 0L
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
 
     override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val seg = w * 0.3f
-        val phase = if (animated) (SystemClock.uptimeMillis() % PERIOD_MS).toFloat() / PERIOD_MS else 0.35f
-        val x = -seg + (w + seg) * phase
-        paint.color = Palette.withAlpha(color, 60)
-        canvas.drawRect(0f, 0f, w, height.toFloat(), paint)
-        paint.color = color
-        canvas.drawRect(x.coerceAtLeast(0f), 0f, (x + seg).coerceAtMost(w), height.toFloat(), paint)
-        if (animated && isShown) postInvalidateOnAnimation()
+        val now = SystemClock.uptimeMillis()
+        val k = if (animated) ((now - changedAt) / FADE_MS).coerceIn(0f, 1f) else 1f
+        if (k < 1f) draw(canvas, from, now, 1f - k)
+        draw(canvas, mode, now, k)
+        val moving = mode == Mode.WORKING || mode == Mode.LISTENING || k < 1f
+        if (animated && moving && isShown) postInvalidateOnAnimation()
+    }
+
+    private fun draw(canvas: Canvas, m: Mode, now: Long, alpha: Float) {
+        if (alpha <= 0f) return
+        val cx = width / 2f
+        val cy = height / 2f
+        val s = min(width, height) / 2f
+        val ring = s * 0.68f
+        val a = (alpha * 255).toInt()
+        val tint = when (m) {
+            Mode.PAUSED -> amber
+            Mode.STOPPED -> dim
+            else -> color
+        }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = s * 0.15f
+        when (m) {
+            Mode.READY -> {
+                paint.color = Palette.withAlpha(tint, a)
+                canvas.drawCircle(cx, cy, ring, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(cx, cy + s * 0.08f, s * 0.27f, paint)
+            }
+            Mode.WORKING -> {
+                val p = if (animated) (now % FALL_MS) / FALL_MS.toFloat() else 0.5f
+                // Slow at the top and fast through the ring, like anything that falls.
+                val fall = p * p
+                val y = if (animated) cy + (fall * 2.6f - 1.3f) * s else cy + s * 0.08f
+                val near = (1f - abs(y - cy) / (s * 0.7f)).coerceIn(0f, 1f)
+                val seen = if (animated) (p / 0.2f).coerceAtMost(1f) * ((1f - p) / 0.12f).coerceAtMost(1f) else 1f
+                paint.color = Palette.withAlpha(tint, a)
+                canvas.drawCircle(cx, cy, ring * (1f + 0.08f * near), paint)
+                paint.style = Paint.Style.FILL
+                if (animated) {
+                    for (i in 1..3) {
+                        paint.color = Palette.withAlpha(tint, (a * seen * (0.4f - i * 0.1f)).toInt())
+                        canvas.drawCircle(cx, y - i * s * 0.26f * (0.3f + fall), s * (0.24f - i * 0.04f), paint)
+                    }
+                }
+                paint.color = Palette.withAlpha(tint, (a * seen).toInt())
+                canvas.drawCircle(cx, y, s * 0.27f, paint)
+            }
+            Mode.LISTENING -> {
+                paint.color = Palette.withAlpha(tint, a * 110 / 255)
+                canvas.drawCircle(cx, cy, ring, paint)
+                paint.color = Palette.withAlpha(tint, a)
+                paint.strokeWidth = s * 0.17f
+                val v = if (animated) level().coerceIn(0f, 1f) else 0.5f
+                val t = now / 1000f
+                for (i in -1..1) {
+                    val wobble = if (animated) 0.6f + 0.4f * sin(t * 9f + i * 1.7f) else 1f
+                    val hgt = s * (0.1f + (if (i == 0) 0.34f else 0.22f) * v * wobble)
+                    canvas.drawLine(cx + i * s * 0.3f, cy - hgt, cx + i * s * 0.3f, cy + hgt, paint)
+                }
+            }
+            Mode.PAUSED -> {
+                paint.color = Palette.withAlpha(tint, a)
+                canvas.drawCircle(cx, cy, ring, paint)
+                paint.strokeWidth = s * 0.17f
+                canvas.drawLine(cx - s * 0.17f, cy - s * 0.22f, cx - s * 0.17f, cy + s * 0.22f, paint)
+                canvas.drawLine(cx + s * 0.17f, cy - s * 0.22f, cx + s * 0.17f, cy + s * 0.22f, paint)
+            }
+            Mode.STOPPED -> {
+                paint.color = Palette.withAlpha(tint, a)
+                canvas.drawCircle(cx, cy, ring, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(cx, cy + s * 0.26f, s * 0.2f, paint)
+            }
+        }
     }
 
     companion object {
-        const val PERIOD_MS = 1200L
+        const val FALL_MS = 1000L
+        const val FADE_MS = 200f
     }
 }
 
