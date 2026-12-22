@@ -126,6 +126,18 @@ Other modes:
 
 Tests: `python -m unittest discover -s tools/tests -v`.
 
+## A planner for the phone: the brain bridge
+
+The app has no planner of its own. [`docs/13`](docs/13-brain-bridge.md) attaches one: the server of the open-source desktop agent [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT), which that project calls its brain, with a planner model of your choice, a decision model and a safety gate. `tools/brain_bridge.py` translates between the app's protocol and the brain's.
+
+```bash
+brain/setup.sh                                   # fetches the commit named in brain/UPSTREAM into brain/.venv
+brain/.venv/bin/freefall serve --provider <vendor:model> --decider local
+brain/.venv/bin/python tools/brain_bridge.py --token <the app's token>
+```
+
+Enter `ws://<computer>:8766` as the controller URL in the app, allow screen capture, and type a request on the command bar. Screenshots and the text of the elements on screen then go to the model provider the brain was started with. What works, what does not fit yet and what is tested are in `docs/13`; no real model has planned for the phone in this repository's checks.
+
 ## Executor prompt (format v1)
 
 The on-device executor model reads the screen as one JSON header line and one line per element ([`docs/10-executor-prompt-v1.md`](docs/10-executor-prompt-v1.md)). `exec/PromptV1.kt` writes that; it is a port of the reference converter `tools/executor_v1/to_v1.py`, and it has to give the same bytes, because the model was trained on what that file wrote.
