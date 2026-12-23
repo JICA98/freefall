@@ -258,7 +258,9 @@ class Phone:
                     continue
                 t = msg.get("type")
                 if t in ("state", "diff"):
-                    if not self.screen.apply(msg) and self.proxy is None:
+                    if not self.screen.apply(msg):
+                        # This copy missed the screen the change builds on. (A run's bridge keeps a
+                        # copy of its own and asks for itself; two answers do no harm.)
                         await self.send({"v": V, "type": "get_state"})
                     self.screen_at = time.monotonic()
                 elif t in ("paused", "stopped"):
@@ -313,6 +315,12 @@ class Phone:
         )
         self.acted_at = time.monotonic()
         return bool(last and last.get("ok"))
+
+    async def look(self, timeout: float = 4.0) -> None:
+        """Asks for the whole screen once, so that what is checked is what the phone shows now."""
+        since = len(self.msgs)
+        if await self.send({"v": V, "type": "get_state"}):
+            await self.wait(lambda m: m.get("type") == "state", since, timeout)
 
     async def settle(self, timeout: float = 6.0) -> None:
         """Waits until the screen is stable, nothing new came for QUIET, and the last action's screen is in."""
@@ -526,6 +534,7 @@ async def run_one(phone: Phone, adb: Any, spec: dict, task: dict, way: str, args
         return row
     await phone.act({"key": "home"})
     await phone.settle()
+    await phone.look()
     before = await is_done(phone, adb, task, False, RESET_WAIT)
     if before is not False:
         row["why"] = "the task was already done after the reset" if before else "the check gave no answer on this phone"
@@ -554,6 +563,7 @@ async def run_one(phone: Phone, adb: Any, spec: dict, task: dict, way: str, args
     # 3. What the phone says.
     if not phone.closed:
         await phone.settle()
+        await phone.look()
     done = await is_done(phone, adb, task, True, CHECK_WAIT)
     lines, steps = planner_lines(log_path)
     row.update(

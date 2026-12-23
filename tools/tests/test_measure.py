@@ -306,6 +306,26 @@ class MeasurementTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("| net | show me the network settings | screen | NOT done", table)
         self.assertIn("| auto | 1 | 1 | 1 |", table)
 
+    async def test_the_page_is_judged_from_a_fresh_look_at_the_screen(self):
+        # A phone whose changes do not build on what this script has: its copy of the screen is
+        # then old. The check must not be made on that copy.
+        class Skipping(AnsweringPhone):
+            async def send(self, msg):
+                if msg.get("type") == "state" and not self.asked_for_it:
+                    msg = {"v": 1, "type": "diff", "seq": msg["seq"], "base": msg["seq"] - 7, "stable": True, "loading": False, "add": [], "rm": [], "chg": []}
+                self.asked_for_it = False
+                await super().send(msg)
+
+            async def on_message(self, msg):
+                self.asked_for_it = msg.get("type") == "get_state"
+                await super().on_message(msg)
+
+        brain = self.StandInBrain(['open "Settings"', "press #2"])
+        phone = Skipping()
+        phone.asked_for_it = True
+        rows = await self.run_it(brain, phone, [NETWORK], ways="off")
+        self.assertEqual(("done", True), (rows[0]["ended"], rows[0]["done"]))
+
     async def test_a_phone_without_its_own_model_is_measured_one_way(self):
         brain = self.StandInBrain(['open "Settings"', "press #2"])
         phone = AnsweringPhone()  # executor None: its hello has no `executor`
@@ -428,6 +448,7 @@ class RealBrainMeasurementTest(MeasurementTest):
 
     # The other cases are about this script, not about the planner: once, above, is enough.
     test_a_phone_without_its_own_model_is_measured_one_way = None
+    test_the_page_is_judged_from_a_fresh_look_at_the_screen = None
     test_a_task_that_is_done_before_it_starts_is_not_run = None
     test_a_run_that_takes_too_long_is_ended_and_the_step_taken_back = None
     test_ways_take_turns_at_going_first = None
