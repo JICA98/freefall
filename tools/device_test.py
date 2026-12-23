@@ -1927,6 +1927,187 @@ async def check_bridge(run: Run, ch: Check) -> None:
         log(f"  exec_step {m.get('sg')}#{m.get('step')}: prefill {m.get('prefill_ms')} ms, generate {m.get('generate_ms')} ms, total {m.get('total_ms')} ms, out {str(m.get('out'))[:80]}")
 
 
+# What the scripted planner "writes" for the measuring check: it opens Settings and hands over one step.
+MEASURE_SCRIPT = 'open "Settings"\n---\ndo "Open Display"\n---\ndone "finished"\n'
+
+
+async def check_measure(run: Run, ch: Check, cmds: Check) -> None:
+    """docs/14 on this device: tools/measure.py, as its own process.
+
+    [cmds]: `--check-tasks`. Every task that is checked with adb is reset, read ("not done"),
+    changed by adb and read again ("done") on this Android, and the settings are put back.
+
+    [ch]: one task ("Open the display settings") run the three ways with the brain's scripted
+    offline model as the planner. The script opens Settings and writes `do "Open Display"`; it
+    has no taps of its own. So `off` cannot get there (the planner is not offered `do`), `model`
+    leaves the step to the phone's model, and `auto` lets the phone's code carry it out. What
+    passes is that the tool ran all three, counted who decided, and read the result from the
+    phone; what the small model did with its step is reported, not judged.
+
+    As in check_bridge the app stays connected to this script, which passes every message on.
+    """
+    import websockets
+
+    hub, adb = run.hub, run.adb
+    tool = str(Path(__file__).with_name("measure.py"))
+    serial = ["--serial", adb.base[2]] if len(adb.base) > 2 else []
+
+    # 1. The tasks' own commands.
+    try:
+        p = await asyncio.to_thread(
+            subprocess.run, [sys.executable, tool, "--check-tasks", *serial], capture_output=True, text=True, timeout=600,
+        )
+        said, code = (p.stdout + p.stderr).strip().splitlines(), p.returncode
+    except subprocess.TimeoutExpired:
+        said, code = ["it did not end within 600 s"], 124
+    for line in said:
+        log(f"  measure: {line[:220]}")
+    failed = [line.split()[0] for line in said if "FAILED" in line]
+    decide(
+        cmds, code == 0 and not failed,
+        f"`tools/measure.py --check-tasks` ended with exit code {code}: {said[-1] if said else 'no output'}"
+        + (f"; failed: {failed}" if failed else "") + ". The settings it changed were put back",
+    )
+    # Dark theme and the font size were switched back and forth: let the screen come to rest.
+    await asyncio.sleep(2)
+    await hub.ensure_running()
+    await hub.settle()
+
+    # 2. One task, three ways.
+    py = run.args.brain_python
+    if not py or not Path(py).is_file():
+        ch.status, ch.detail = UNVERIFIED, "no brain was given (--brain-python, the Python of brain/setup.sh), so no planner ran"
+        return
+    py = os.path.abspath(py)
+    allowed = await allow_capture(run)
+    await hub.ensure_running()
+    since = hub.mark()
+    await hub.send({"v": V, "type": "get_frame", "req": "pre-measure", "max_side": 320})
+    frame = await hub.wait(lambda m: m.get("type") == "frame" and m.get("req") == "pre-measure", since, 12)
+    if frame is None or "jpeg_b64" not in frame:
+        ch.status, ch.detail = UNVERIFIED, (
+            f"the app sends no screenshots here ({'no answer' if frame is None else frame.get('err')}; screen capture "
+            f"{'was' if allowed else 'could NOT be'} switched on from the app's button), and the brain does not plan without one"
+        )
+        return
+    if hub.link is None or hub.hello is None:
+        decide(ch, False, "the app is not connected")
+        return
+    has_executor = hub.hello.get("executor") is True
+
+    tmp = run.out / "measure"
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "script.txt").write_text(MEASURE_SCRIPT)
+    plain = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}  # nothing here may reach a hosted model
+    env = dict(plain, HOME=str(tmp.resolve()), FREEFALL_FAKE_SCRIPT_FILE=str((tmp / "script.txt").resolve()), PYTHONUNBUFFERED="1")
+    brain_port, tool_port = free_port(), free_port()
+    out_dir = tmp / "out"
+    procs: list[subprocess.Popen] = []
+    relay: Any = None
+    pump: asyncio.Task | None = None
+    brain_out, tool_out = open(tmp / "brain.txt", "w"), open(tmp / "measure.txt", "w")
+    code2: int | None = None
+    try:
+        brain = subprocess.Popen(
+            [py, "-m", "freefall", "serve", "--provider", "fake:scripted", "--decider", "local", "--port", str(brain_port)],
+            env=env, cwd=str(tmp), stdout=brain_out, stderr=subprocess.STDOUT,
+        )
+        procs.append(brain)
+        if not await port_open(brain_port, brain, 60):
+            decide(ch, False, "the brain did not start: " + (tmp / "brain.txt").read_text()[-300:])
+            return
+        measure = subprocess.Popen(
+            [py, tool, "--host", "127.0.0.1", "--port", str(tool_port), "--brain", f"ws://127.0.0.1:{brain_port}/v1/session",
+             "--only", "page-display", "--out", str(out_dir), "--task-seconds", "300", "--step-seconds", "140", *serial],
+            env=dict(plain, PYTHONUNBUFFERED="1"), stdout=tool_out, stderr=subprocess.STDOUT,
+        )
+        procs.append(measure)
+        for _ in range(100):
+            try:
+                relay = await websockets.connect(f"ws://127.0.0.1:{tool_port}", max_size=16 * 2**20)
+                break
+            except OSError:
+                if measure.poll() is not None:
+                    break
+                await asyncio.sleep(0.3)
+        if relay is None:
+            decide(ch, False, "tools/measure.py did not start: " + (tmp / "measure.txt").read_text()[-300:])
+            return
+        await relay.send(json.dumps({k: v for k, v in hub.hello.items() if k != "token"}, separators=(",", ":")))
+
+        async def to_app() -> None:
+            async for raw in relay:
+                await hub.link.send(json.loads(raw))  # type: ignore[union-attr]
+
+        async def to_tool(raw: str) -> None:
+            await relay.send(raw)
+
+        hub.tap = to_tool
+        pump = asyncio.create_task(to_app())
+        deadline = time.monotonic() + 1100
+        while measure.poll() is None and time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
+        code2 = measure.poll()
+    finally:
+        hub.tap = None
+        if pump is not None:
+            pump.cancel()
+        if relay is not None:
+            await relay.close()
+        for proc in reversed(procs):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        brain_out.close()
+        tool_out.close()
+
+    await hub.settle()
+    await stop_capture(run)
+    for line in (tmp / "measure.txt").read_text().splitlines()[-40:]:
+        log(f"  measure: {line[:220]}")
+    rows: dict[str, dict] = {}
+    try:
+        for raw in (out_dir / "results.jsonl").read_text().splitlines():
+            row = json.loads(raw)
+            rows[row["way"]] = row
+    except (OSError, json.JSONDecodeError, KeyError) as e:
+        log(f"  could not read the results: {e}")
+
+    def told(way: str) -> str:
+        r = rows.get(way)
+        if r is None:
+            return f"{way}: no run"
+        if r["ended"] == "not_run":
+            return f"{way}: not run ({r.get('why')})"
+        return (
+            f"{way}: the planner ended with `{r['ended']}`, the phone says {'done' if r['done'] else 'NOT done'}; "
+            f"{r['planner_actions']} action(s) of the planner's own, {r['steps']} step(s) handed over {r.get('step_ends')}, "
+            f"{r['by_code']} decision(s) by the phone's code and {r['by_model']} by its model"
+        )
+
+    off, model, auto = rows.get("off"), rows.get("model"), rows.get("auto")
+    if has_executor:
+        good = (
+            code2 == 0 and len(rows) == 3
+            and off is not None and off["ended"] != "not_run" and off["steps"] == 0 and off["done"] is False
+            and model is not None and model["ended"] != "not_run" and model["steps"] == 1 and model["by_model"] >= 1
+            and auto is not None and auto["steps"] == 1 and auto["by_code"] >= 1 and auto["done"] is True
+        )
+        detail = "; ".join(told(w) for w in ("off", "model", "auto"))
+    else:
+        good = code2 == 0 and list(rows) == ["off"] and off is not None and off["steps"] == 0
+        detail = "this phone runs no executor, so only `off` was run; " + told("off")
+    decide(
+        ch, bool(good),
+        f"`tools/measure.py --only page-display` (“Open the display settings”, planner: the brain's scripted offline model, which opens "
+        f"Settings and writes `do \"Open Display\"`) ended with exit code {code2}; {detail}. No real model planned anything here"
+        + (", and an emulator's timings are not a phone's" if getattr(run, "is_emulator", False) else ""),
+    )
+
+
 async def check_stops(run: Run, ch: Check) -> None:
     """docs/08 §11: Stop from the bar, the notification and the tile gives `stopped`; the session stays open."""
     hub, adb, logcat = run.hub, run.adb, run.logcat
@@ -3133,6 +3314,8 @@ async def main_async(args: argparse.Namespace) -> int:
     sheets = run.add("sheets", "(13) Allow on an action's review sheet is not a yes to a planner's question that the sheet replaced", False)
     bridged = run.add("bridge", "(13) The brain plans a request and the bridge carries it out here, with a step for the on-device executor", False)
     executor = run.add("executor", "(09 §3, 10) The on-device executor starts, decides steps from the v1 prompt, reuses the prompt's beginning and logs to bench.csv", False)
+    task_cmds = run.add("measure-tasks", "(14) The measuring tasks that are checked with adb reset, check and solve on this device", False)
+    measured = run.add("measure", "(14) tools/measure.py runs a task three ways and reads the result from the phone", False)
 
     code = 0
     try:
@@ -3167,6 +3350,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 await run.group("Planner's question", [asked], lambda: check_ask(run, asked), 90)
                 await run.group("Question and review", [sheets], lambda: check_sheets(run, sheets), 90)
                 await run.group("Brain bridge", [bridged], lambda: check_bridge(run, bridged), 640)
+                await run.group("Measuring", [task_cmds, measured], lambda: check_measure(run, measured, task_cmds), 1900)
                 if args.ui_shots:
                     for mode in ("light", "dark"):
                         log(f"\n== Screenshots for docs/ui ({mode})")

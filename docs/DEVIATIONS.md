@@ -206,6 +206,15 @@ Issue 14 lists what goes wrong when the planner of docs/13 hands steps to the on
     - *An empty moment.* A state with no elements (item 85) is not decided on: the loop looks again after 300 ms, at most ten times.
     - All of these end the step as `escalate` with the reason as its text, which the bridge passes to the planner as `step_not_done: <reason>`.
 
+## Measuring requests three ways (issue 14, asked for on 2026-12-23)
+
+94. **`tools/measure.py` and its 20 tasks** (docs/14). No document asked for it; it is the measurement the review of issue 14 said should come before more training: the same requests with the planner alone (`off`), with steps for the phone's model (`model`), and with named steps carried out by the app's code (`auto`).
+    - *The phone decides what is done.* Every run ends with a check read from the phone (a setting through `adb shell`, or for a page the last screen the app reported), and before the run the same check has to say "not done". What the planner says at the end is recorded beside it, not taken for the result.
+    - *One connection, a bridge per run.* The app dials the tool as it dials the bridge and stays connected; every run gets a `brain_bridge.serve_app` of its own in the same process, with the way's `--steps`, and the tool passes every message between the two unchanged. So the bridge that is measured is the one that is used, and the tool can count who decided each step of the phone (`exec_step`'s `by`).
+    - *The tasks are all in Settings*: 16 switches and values that adb can set, read and put back, and 4 pages. Nothing that cuts the connection, leaves something behind or cannot be set while charging. That is narrow, and it is what can be checked without a person; the file takes more tasks in the same form.
+    - *What it changes.* The settings its tasks name, and "stay awake while plugged in", read at the start and put back at the end.
+    - *No key.* The planner is the brain of docs/13, started by the user; the tool gets its address and nothing else.
+
 ## What ran on a device, and what did not
 
 **Ran on an emulator** (GitHub Actions run 50586983599, commit `782ab84`, 2026-12-20): the AOSP image "Android SDK built for x86_64", Android 14 / API 34, 1080x2400, on a hosted 2-core Linux runner with software graphics and system animations off, driven by `tools/device_test.py`. Every item under "On device / emulator" in `06-acceptance-tests.md` passed there, and B1–B4 ran 30 trials each. The numbers are in the README and in the pull request.
