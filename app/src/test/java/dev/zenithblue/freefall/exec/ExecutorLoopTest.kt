@@ -667,9 +667,52 @@ class ExecutorLoopTest {
         next("exec_step")
         next("get_state")
         l.onMessage(home)
-        // Nothing else comes. After the wait the unchanged screen is what the tap led to.
-        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        // Nothing else comes. When the wait is over the loop looks once more, and the unchanged
+        // screen the app then answers with is what the tap led to.
+        next("get_state")
         assertTrue(System.nanoTime() - before >= 350_000_000L)
+        assertEquals(1, engine.prompts.size)
+        l.onMessage(home)
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+    }
+
+    @Test
+    fun aPageThatIsStillBeingReadWhenTheWaitIsOverIsWaitedFor() {
+        // A slow phone: the page the tap opened takes longer to read than the wait.
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine, afterActMs = 200)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val home = ScreenState(7, "com.android.settings", ".Settings", false, 0, true, false, false, 100L, 900_000_000L, listOf(display, search))
+        l.onMessage(Protocol.state(home))
+        val tap = next("act")
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        l.onMessage(Protocol.state(home))
+        next("get_state")
+        // The app knows of changes it has not read yet: it answers with the old screen, marked as not stable.
+        l.onMessage(Protocol.state(home.copy(stable = false)))
+        nothingSent()
+        assertEquals(1, engine.prompts.size)
+        // The page, read: this is what the model is asked about.
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.last().contains("Dark theme"))
+    }
+
+    @Test
+    fun aStepDoesNotBeginOnAScreenTheAppCallsUnsettled() {
+        // The planner opened an app a moment ago: the app still has the screen from before, and says so.
+        val engine = FakeEngine()
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val old = ScreenState(6, "com.android.settings", ".SubSettings", false, 0, false, false, false, 100L, 900_000_000L, listOf(darkOff))
+        l.onMessage(Protocol.state(old))
+        nothingSent()
+        l.onMessage(screen(7, nodes = arrayOf(display, search)))
+        assertEquals("""[{"tap":"e30"}]""", actions(next("act")).toString())
     }
 
     @Test
@@ -722,10 +765,13 @@ class ExecutorLoopTest {
         l.onMessage(result(tap["aid"]!!.jsonPrimitive.content, ok = false, err = "not_found"))
         next("exec_step")
         next("get_state")
-        // The same rows again, now really there. It waits three times as long as after a tap that ran.
+        // The same rows again, now really there. It waits three times as long as after a tap that ran,
+        // then looks once more.
+        l.onMessage(home)
+        next("get_state")
+        assertTrue(System.nanoTime() - before >= 250_000_000L)
         l.onMessage(home)
         val again = next("act")
-        assertTrue(System.nanoTime() - before >= 250_000_000L)
         assertEquals("""[{"tap":"e30"}]""", actions(again).toString())
         l.onMessage(result(again["aid"]!!.jsonPrimitive.content))
         assertEquals("rule", next("exec_step")["by"]!!.jsonPrimitive.content)

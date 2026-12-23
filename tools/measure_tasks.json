@@ -1,0 +1,71 @@
+{
+  "about": "Requests for tools/measure.py (docs/14-measuring.md). Each task is one sentence a person might say, how to put the phone into the state before it, and how to tell from the phone whether it was done. Commands are `adb shell` commands. Add your own tasks in the same form.",
+  "setup": [
+    "settings put global stay_on_while_plugged_in 7"
+  ],
+  "before_each": [
+    "am force-stop com.android.settings"
+  ],
+  "restore": [
+    {"name": "stay awake while plugged in", "get": "settings get global stay_on_while_plugged_in", "match": "^(\\d+)$", "put": "settings put global stay_on_while_plugged_in {}", "else": "settings put global stay_on_while_plugged_in 0"},
+    {"name": "dark theme", "get": "cmd uimode night", "match": "Night mode: (\\w+)", "put": "cmd uimode night {}"},
+    {"name": "Bluetooth", "get": "settings get global bluetooth_on", "match": "^([01])$", "map": {"1": "svc bluetooth enable", "0": "svc bluetooth disable"}},
+    {"name": "location", "get": "cmd location is-location-enabled", "match": "(true|false)", "put": "cmd location set-location-enabled {}"},
+    {"name": "auto-rotate", "get": "settings get system accelerometer_rotation", "match": "^([01])$", "put": "settings put system accelerometer_rotation {}"},
+    {"name": "screen timeout", "get": "settings get system screen_off_timeout", "match": "^(\\d+)$", "put": "settings put system screen_off_timeout {}"},
+    {"name": "adaptive brightness", "get": "settings get system screen_brightness_mode", "match": "^([01])$", "put": "settings put system screen_brightness_mode {}"},
+    {"name": "Do Not Disturb", "get": "settings get global zen_mode", "match": "^([0-3])$", "map": {"0": "cmd notification set_dnd off", "1": "cmd notification set_dnd priority", "2": "cmd notification set_dnd none", "3": "cmd notification set_dnd alarms"}},
+    {"name": "font size", "get": "settings get system font_scale", "match": "^([0-9.]+)$", "put": "settings put system font_scale {}", "else": "settings put system font_scale 1.0"},
+    {"name": "touch sounds", "get": "settings get system sound_effects_enabled", "match": "^([01])$", "put": "settings put system sound_effects_enabled {}"}
+  ],
+  "tasks": [
+    {"id": "dark-on", "say": "Turn on dark theme",
+     "reset": ["cmd uimode night no"], "check": {"adb": "cmd uimode night", "want": "Night mode: yes"}, "solve": ["cmd uimode night yes"]},
+    {"id": "dark-off", "say": "Switch off dark mode",
+     "reset": ["cmd uimode night yes"], "check": {"adb": "cmd uimode night", "want": "Night mode: no"}, "solve": ["cmd uimode night no"]},
+
+    {"id": "bluetooth-on", "say": "Turn Bluetooth on",
+     "reset": ["svc bluetooth disable"], "check": {"adb": "settings get global bluetooth_on", "want": "^1$"}, "solve": ["svc bluetooth enable"]},
+    {"id": "bluetooth-off", "say": "Turn off Bluetooth",
+     "reset": ["svc bluetooth enable"], "check": {"adb": "settings get global bluetooth_on", "want": "^0$"}, "solve": ["svc bluetooth disable"]},
+
+    {"id": "location-off", "say": "Turn off location",
+     "reset": ["cmd location set-location-enabled true"], "check": {"adb": "cmd location is-location-enabled", "want": "false"}, "solve": ["cmd location set-location-enabled false"]},
+    {"id": "location-on", "say": "Turn location on",
+     "reset": ["cmd location set-location-enabled false"], "check": {"adb": "cmd location is-location-enabled", "want": "true"}, "solve": ["cmd location set-location-enabled true"]},
+
+    {"id": "rotate-on", "say": "Turn on auto-rotate",
+     "reset": ["settings put system accelerometer_rotation 0"], "check": {"adb": "settings get system accelerometer_rotation", "want": "^1$"}, "solve": ["settings put system accelerometer_rotation 1"]},
+    {"id": "rotate-off", "say": "Stop the screen from rotating by itself",
+     "reset": ["settings put system accelerometer_rotation 1"], "check": {"adb": "settings get system accelerometer_rotation", "want": "^0$"}, "solve": ["settings put system accelerometer_rotation 0"]},
+
+    {"id": "timeout-5min", "say": "Set the screen timeout to 5 minutes",
+     "reset": ["settings put system screen_off_timeout 600000"], "check": {"adb": "settings get system screen_off_timeout", "want": "^300000$"}, "solve": ["settings put system screen_off_timeout 300000"]},
+    {"id": "timeout-10min", "say": "Make the screen turn off after 10 minutes",
+     "reset": ["settings put system screen_off_timeout 300000"], "check": {"adb": "settings get system screen_off_timeout", "want": "^600000$"}, "solve": ["settings put system screen_off_timeout 600000"]},
+
+    {"id": "adaptive-off", "say": "Turn off adaptive brightness",
+     "reset": ["settings put system screen_brightness_mode 1"], "check": {"adb": "settings get system screen_brightness_mode", "want": "^0$"}, "solve": ["settings put system screen_brightness_mode 0"]},
+    {"id": "adaptive-on", "say": "Turn adaptive brightness on",
+     "reset": ["settings put system screen_brightness_mode 0"], "check": {"adb": "settings get system screen_brightness_mode", "want": "^1$"}, "solve": ["settings put system screen_brightness_mode 1"]},
+
+    {"id": "dnd-on", "say": "Turn on Do Not Disturb",
+     "reset": ["cmd notification set_dnd off"], "check": {"adb": "settings get global zen_mode", "want": "^[123]$"}, "solve": ["cmd notification set_dnd priority"]},
+    {"id": "dnd-off", "say": "Turn off Do Not Disturb",
+     "reset": ["cmd notification set_dnd priority"], "check": {"adb": "settings get global zen_mode", "want": "^0$"}, "solve": ["cmd notification set_dnd off"]},
+
+    {"id": "font-bigger", "say": "Make the text on the phone bigger",
+     "reset": ["settings put system font_scale 1.0"], "check": {"adb": "settings get system font_scale", "want": "^(1\\.(0[1-9]|[1-9])|[2-9])"}, "solve": ["settings put system font_scale 1.15"]},
+    {"id": "touch-sounds-off", "say": "Turn off touch sounds",
+     "reset": ["settings put system sound_effects_enabled 1"], "check": {"adb": "settings get system sound_effects_enabled", "want": "^0$"}, "solve": ["settings put system sound_effects_enabled 0"]},
+
+    {"id": "page-display", "say": "Show me the display settings",
+     "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(brightness level|adaptive brightness|auto[- ]brightness|screen timeout|auto screen off)"]}}},
+    {"id": "page-battery", "say": "Take me to the battery settings",
+     "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(battery usage|battery saver|power saving mode|battery percentage|battery health)"]}}},
+    {"id": "page-sound", "say": "I want to see the sound settings",
+     "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(media volume|ring volume|alarm volume|call volume|phone ringtone|ringtone)"]}}},
+    {"id": "page-about", "say": "Show the About phone page in Settings",
+     "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(android version|build number|device name|model\\b|imei)"]}}}
+  ]
+}

@@ -141,6 +141,8 @@ brain/.venv/bin/python tools/brain_bridge.py --token <the app's token>
 
 Enter `ws://<computer>:8766` as the controller URL in the app, allow screen capture, and type a request on the command bar. Screenshots and the text of the elements on screen then go to the model provider the brain was started with. What works, what does not fit yet and what is tested are in `docs/13`; no real model has planned for the phone in this repository's checks.
 
+`tools/measure.py` runs 20 requests three ways (the planner alone, with steps for the phone's model, and with the phone's own code for named steps) and reads from the phone how many were done: [`docs/14`](docs/14-measuring.md). It is for your phone and your planner; nothing here has run it with either.
+
 ## Executor prompt (format v1)
 
 The on-device executor model reads the screen as one JSON header line and one line per element ([`docs/10-executor-prompt-v1.md`](docs/10-executor-prompt-v1.md)). `exec/PromptV1.kt` writes that; it is a port of the reference converter `tools/executor_v1/to_v1.py`, and it has to give the same bytes, because the model was trained on what that file wrote.

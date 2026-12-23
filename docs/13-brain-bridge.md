@@ -173,7 +173,7 @@ phone then acts on each settled screen, with no round trip to the planner, until
 theme", "Scroll down to About phone") is carried out by the app's own code, which finds the
 element by its name and scrolls to it when it has to; the phone's model decides where that code
 cannot tell (DEVIATIONS item 92). `--steps model` sends every step to the model instead, to
-compare the two on the same tasks. The bridge waits for the app's `exec_end` (docs/04) and
+compare the two on the same tasks ([docs/14](14-measuring.md) does that for a list of them). The bridge waits for the app's `exec_end` (docs/04) and
 answers the brain:
 
 | How the step ended | What the brain gets |

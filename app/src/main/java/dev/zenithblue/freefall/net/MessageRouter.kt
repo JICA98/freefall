@@ -145,9 +145,13 @@ class MessageRouter(private val h: Harness) {
         }
     }
 
-    /** Sends the latest full state to everyone, building one first when there is none. */
+    /**
+     * Sends the latest full state to everyone, building one first when there is none. While
+     * the app knows of changes it has not read yet, that state goes out marked as not stable
+     * and the one being read follows ([StateHub.fullNow]).
+     */
     fun sendFullState() {
-        val json = h.hub.latestFullJson()
+        val json = h.hub.fullNow(h.eventBuffer.idle)
         if (json != null) {
             broadcast(json)
         } else {
