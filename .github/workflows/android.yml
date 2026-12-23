@@ -62,11 +62,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: models
-          key: ff-exec-q35-08b-v2-Q8_0-6722a5398d21
+          key: ff-exec-q35-08b-v5-Q8_0-3bab52f65256
 
       - name: Test the engine with the executor's own model and real prompts
         if: env.WITH_MODEL == 'true'
-        run: tools/native_test.sh --model models/ff-exec-q35-08b-v2-Q8_0.gguf
+        run: tools/native_test.sh --model models/ff-exec-q35-08b-v5-Q8_0.gguf
 
       - name: Upload the debug APK
         uses: actions/upload-artifact@v4
@@ -165,12 +165,12 @@ jobs:
         uses: actions/cache@v4
         with:
           path: models
-          key: ff-exec-q35-08b-v2-Q8_0-6722a5398d21
+          key: ff-exec-q35-08b-v5-Q8_0-3bab52f65256
 
       - name: Fetch the model for the executor check
         run: |
           mkdir -p models
-          tools/fetch_executor_model.sh models/ff-exec-q35-08b-v2-Q8_0.gguf \
+          tools/fetch_executor_model.sh models/ff-exec-q35-08b-v5-Q8_0.gguf \
             || curl -fsSL -o models/stand-in.gguf https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf \
             || true
 
@@ -198,7 +198,7 @@ jobs:
           disable-animations: true
           script: |
             adb shell settings put global hide_error_dialogs 1
-            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --exec-model "$(ls models/ff-exec-q35-08b-v2-Q8_0.gguf 2>/dev/null || echo models/stand-in.gguf)" --brain-python brain/.venv/bin/python --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
+            python tools/device_test.py --apk apk/app-debug.apk --out device-test-out --exec-model "$(ls models/ff-exec-q35-08b-v5-Q8_0.gguf 2>/dev/null || echo models/stand-in.gguf)" --brain-python brain/.venv/bin/python --trials ${{ contains(github.event.pull_request.labels.*.name, 'device-test') && '30' || '5' }} ${{ contains(github.event.pull_request.labels.*.name, 'device-test-ui') && '--ui-shots --print-shots' || '' }}
 
       - name: Upload the reports, logs and screenshots
         if: always()

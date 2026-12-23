@@ -23,6 +23,9 @@ class ModelStore(private val dir: File) {
 
     fun present(): Boolean = modelFile.isFile && modelFile.length() > MIN_BYTES
 
+    /** How much of an unfinished download is already on the phone; a new download continues from there. */
+    fun partBytes(): Long = if (partFile.isFile) partFile.length() else 0L
+
     /**
      * Copies [source] in as the model. With [expectedSha256] the copy is thrown away unless
      * its hash matches; without one the hash is only reported. The file that was there before
@@ -161,10 +164,13 @@ class ModelStore(private val dir: File) {
     }
 
     companion object {
-        /** The executor model of docs/11: `jica98/ff-exec-q35-08b-v2` on Hugging Face, the Q8_0 GGUF. It reads the prompt of docs/10. */
-        const val MODEL_NAME = "ff-exec-q35-08b-v2-Q8_0.gguf"
-        const val MODEL_URL = "https://huggingface.co/jica98/ff-exec-q35-08b-v2/resolve/main/ff-exec-q35-08b-v2-Q8_0.gguf"
-        const val MODEL_SHA256 = "6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6"
+        /**
+         * The executor model: v5, `jica98/ff-exec-q35-08b-v5` on Hugging Face, the Q8_0 GGUF at the
+         * repository's root (before it v2 of docs/11 and v1 of docs/10). It reads the prompt of docs/10.
+         */
+        const val MODEL_NAME = "ff-exec-q35-08b-v5-Q8_0.gguf"
+        const val MODEL_URL = "https://huggingface.co/jica98/ff-exec-q35-08b-v5/resolve/main/ff-exec-q35-08b-v5-Q8_0.gguf"
+        const val MODEL_SHA256 = "3bab52f65256cc21fae2dc1bd4dcb5cd3becef310bb0d6a46c68b40b66d3c16e"
         const val MODEL_BYTES = 811_841_152L
         const val TMP_DIR = "/data/local/tmp"
         const val RUN_AS_HINT =
@@ -173,7 +179,7 @@ class ModelStore(private val dir: File) {
 
         /** Smaller than any real model, larger than an error page saved by mistake. */
         const val MIN_BYTES = 1024L
-        private const val REPORT_EVERY = 4L * 1024 * 1024
+        private const val REPORT_EVERY = 1L * 1024 * 1024
 
         fun normalizeSha(s: String): String? = s.trim().lowercase().takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
 

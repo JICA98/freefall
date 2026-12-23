@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.zenithblue.freefall.Harness
 import dev.zenithblue.freefall.arbiter.AgentState
+import dev.zenithblue.freefall.exec.ModelDownload
 import dev.zenithblue.freefall.overlay.Palette
 import dev.zenithblue.freefall.task.TaskLog
 import dev.zenithblue.freefall.ui.Ui.show
@@ -65,7 +66,7 @@ class HomeActivity : Activity() {
         developer = Ui.button(row, "Developer", top = 0) { startActivity(Intent(this, DeveloperActivity::class.java)) }
         Ui.button(row, "Setup", top = 0) { startActivity(Intent(this, OnboardingActivity::class.java)) }
 
-        // First run: the four setup cards come before anything else.
+        // First run: the setup cards come before anything else.
         if (savedInstanceState == null && !settings.onboarded) startActivity(Intent(this, OnboardingActivity::class.java))
     }
 
@@ -126,8 +127,12 @@ class HomeActivity : Activity() {
         tasks.show(taskLines(h.taskLog))
     }
 
-    private fun executorLine(): String =
-        "Executor: " + (Harness.instance?.executor?.line() ?: "starts with the accessibility service")
+    private fun executorLine(): String {
+        val line = "Executor: " + (Harness.instance?.executor?.line() ?: "starts with the accessibility service")
+        // A download started in the setup cards goes on here; say how far it is.
+        val d = ModelDownloads.get(this).state
+        return if (d.phase == ModelDownload.Phase.RUNNING) "$line\nModel download: ${ModelDownload.progressText(d.done, d.total)}" else line
+    }
 
     private fun taskLines(log: TaskLog): String {
         val list = log.tasks()

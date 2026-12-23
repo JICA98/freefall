@@ -1,6 +1,9 @@
 package dev.zenithblue.freefall.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -24,6 +27,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
@@ -50,7 +55,8 @@ import kotlin.math.min
  * The agent's on-screen presence (docs/08), all in TYPE_ACCESSIBILITY_OVERLAY windows owned by
  * the accessibility service:
  *  - a full-screen canvas that can never be touched: the finger, the drawings, outlines;
- *  - the command bar, the only large thing that takes touches;
+ *  - the command bar, the only large thing that takes touches: a small pill that grows into a
+ *    panel and back, and moves between its places on the screen (see [applyBarLayout]);
  *  - a 24 dp close button for every drawing;
  *  - a 1×1 px window that hears every touch outside itself, so a user touch pauses the agent;
  *  - the review sheet, shown only while a risky action waits for approval.
@@ -71,6 +77,25 @@ class OverlayController(
     private var canvas: OverlayView? = null
     private var bar: CommandBarView? = null
     private var barParams: WindowManager.LayoutParams? = null
+
+    /** True from the moment the bar's window exists; its place can be changed from then on. */
+    private var barAdded = false
+
+    /**
+     * Where the bar's panel is on the screen right now, also in the middle of a movement.
+     * Null before the bar is up and while its window is stretched over the app for typing.
+     */
+    private var shownBox: Box? = null
+
+    /** The movement of the panel from one shape or place to another, while one runs, and where it ends. */
+    private var morph: ValueAnimator? = null
+    private var morphTo: Box? = null
+
+    /** The widest the collapsed pill has been since the agent began to work (see [BarMotion.pillWidth]). */
+    private var pillFloor = 0
+
+    /** Set before a render whose change of shape must not take time, because a touch waits behind it. */
+    private var snapNext = false
     private var watcher: View? = null
     private var sheet: View? = null
     private val closeButtons = HashMap<String, View>()
@@ -175,10 +200,15 @@ class OverlayController(
             b.animated = animationScale > 0f
             val p = barBaseParams()
             barParams = p
-            applyBarLayout(p)
-            wm.addView(b, p)
             bar = b
+            shownBox = null
+            // What it shows decides how large it is, so that comes first.
+            render()
+            if (animationScale > 0f) b.alpha = 0f
+            wm.addView(b, p)
+            barAdded = true
             track(b)
+            main.post { dropIn() }
 
             val w = View(service).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -214,6 +244,10 @@ class OverlayController(
 
     fun detach() = main.post {
         main.removeCallbacksAndMessages(null)
+        stopMorph()
+        barAdded = false
+        shownBox = null
+        pillFloor = 0
         try {
             service.contentResolver.unregisterContentObserver(animationObserver)
         } catch (e: Exception) {
@@ -558,6 +592,8 @@ class OverlayController(
 
     override fun onDragEnd() {
         val b = bar ?: return
+        // Where the finger let go; the panel glides from there to its place.
+        shownBox = shownBox?.copy(left = dragX, top = dragY)
         dragging = false
         // Snap to the nearest of the four places and remember it.
         val centre = dragX + b.panel.width / 2f
@@ -568,7 +604,7 @@ class OverlayController(
             else -> "top_center"
         }
         h.settings.barPosition = snap
-        applyBarLayout()
+        applyBarLayout(animate = true)
         logPill()
     }
 
@@ -634,6 +670,8 @@ class OverlayController(
     override fun onOutsideUp(x: Float, y: Float, tap: Boolean) {
         exitTyping()
         expanded = false
+        // At once: the tap that is handed on below must not find the bar's window still in its way.
+        snapNext = true
         render()
         if (tap) {
             // Our window swallowed that tap. Hand it on to the app once the window is small again.
@@ -796,6 +834,8 @@ class OverlayController(
             if (expanded && keepExpanded != "always") {
                 expanded = false
                 menu = false
+                // At once: the user is on the app now, and the next touch there must reach it.
+                snapNext = true
                 render()
             }
             h.arbiter.onUserTouch(t)
@@ -827,6 +867,7 @@ class OverlayController(
                 replySp = replySp,
             )
         )
+        b.animateRows(applyBarLayout(animate = true))
         h.onBarStatus(model.statusLine(agent, working, listening, countdown))
         logPill()
     }
@@ -842,6 +883,8 @@ class OverlayController(
         main.removeCallbacksAndMessages(PILL_TOKEN)
         main.postAtTime({
             val b = bar ?: return@postAtTime
+            // While the panel moves its boxes are on their way; the end of the movement logs them.
+            if (morph != null) return@postAtTime
             val word = when (agent) {
                 AgentState.RUNNING -> "Running"
                 AgentState.PAUSED_BY_USER -> "Paused"
@@ -1137,58 +1180,174 @@ class OverlayController(
 
     /**
      * Sizes and places the bar's window for what it is doing:
-     *  - normally it is exactly as large as the panel, never focusable, at its snap position;
+     *  - at rest it is exactly as large as the panel and its halo, never focusable: a small
+     *    pill when collapsed, the full panel when expanded;
+     *  - with [animate], a change of shape or place is a movement: the window becomes as large
+     *    as both shapes together, the panel travels inside it, and at the end the window is
+     *    exact again. No window is resized frame by frame;
      *  - while the user types it is focusable, so the keyboard serves our field;
      *  - once the keyboard is up it also covers the app above the keyboard, so that a touch
      *    there is seen as the user taking over and a touch on the keyboard is not.
+     * Returns true when a movement was started.
      */
-    private fun applyBarLayout(params: WindowManager.LayoutParams? = null) {
-        val p = params ?: barParams ?: return
-        val b = bar
-        val w = panelWidth()
-        val margin = (screenW() - w) / 2
-        val top = systemDimen("status_bar_height", 24) + dp(4)
-        val left = when {
-            dragging -> dragX
-            snap == "top_left" || snap == "top_right" -> if (screenW() - w < dp(16)) margin else if (snap == "top_left") dp(8) else screenW() - w - dp(8)
-            else -> margin
-        }
-        val bottom = snap == "bottom" && !dragging
+    private fun applyBarLayout(animate: Boolean = false): Boolean {
+        val p = barParams ?: return false
+        val b = bar ?: return false
         var flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         if (!typing) flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        p.flags = flags
-        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+        val soft = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
             (if (typing) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED)
+        val flagsChanged = p.flags != flags || p.softInputMode != soft
+        p.flags = flags
+        p.softInputMode = soft
+        val quick = snapNext
+        snapNext = false
         if (typing && shielding && imeTop > 0) {
+            stopMorph()
+            val w = panelWidth()
             p.gravity = Gravity.TOP or Gravity.START
             p.x = 0
             p.y = 0
             p.width = screenW()
             p.height = imeTop
-            b?.placePanel(w, left, top, bottom, dp(8))
-            b?.setShield(true)
-        } else {
-            p.width = w
-            p.height = WindowManager.LayoutParams.WRAP_CONTENT
-            p.x = left
-            if (bottom) {
-                p.gravity = Gravity.BOTTOM or Gravity.START
-                p.y = systemDimen("navigation_bar_height", 48) + dp(8)
-            } else {
-                p.gravity = Gravity.TOP or Gravity.START
-                p.y = if (dragging) dragY else top
-            }
-            b?.placePanel(w, 0, 0, false, 0)
-            b?.setShield(false)
+            b.placePanel(w, BarMotion.left(snap, screenW(), w, dp(8), dp(16)), systemDimen("status_bar_height", 24) + dp(4), snap == "bottom", dp(8))
+            b.setShield(true)
+            shownBox = null
+            pillFloor = 0
+            updateBar(b, p)
+            return false
         }
-        if (b != null && b.isAttachedToWindow) {
-            try {
-                wm.updateViewLayout(b, p)
-            } catch (e: Exception) {
-                // detached meanwhile
+        val to = targetBox(b)
+        val from = shownBox
+        if (animate && !quick && animationScale > 0f && from != null && barAdded && !dragging && !typing) {
+            if (morph != null && morphTo == to && !flagsChanged) return false   // already on its way there
+            if (morph == null && from == to) {
+                if (flagsChanged) updateBar(b, p)
+                return false
             }
+            startMorph(b, p, from, to, drop = false)
+            return true
+        }
+        if (morph == null && from == to && !flagsChanged) return false
+        stopMorph()
+        settle(b, p, to)
+        return false
+    }
+
+    /** Where the panel belongs for what the bar shows now, and how large it is there. */
+    private fun targetBox(b: CommandBarView): Box {
+        val full = panelWidth()
+        val wide = expanded || typing
+        var (w, height) = b.measurePanel(full, exact = wide)
+        if (wide) {
+            pillFloor = 0
+        } else {
+            val atWork = working && agent == AgentState.RUNNING
+            val want = BarMotion.pillWidth(w, dp(MIN_PILL_DP), full, if (atWork) pillFloor else 0)
+            if (want != w) {
+                w = want
+                height = b.measurePanel(w, exact = true).second
+            }
+            pillFloor = if (atWork) w else 0
+        }
+        val left = if (dragging) dragX.coerceIn(0, (screenW() - w).coerceAtLeast(0)) else BarMotion.left(snap, screenW(), w, dp(8), dp(16))
+        val top = when {
+            dragging -> dragY
+            snap == "bottom" -> screenH() - systemDimen("navigation_bar_height", 48) - dp(8) - height
+            else -> systemDimen("status_bar_height", 24) + dp(4)
+        }
+        return Box(left, top, w, height)
+    }
+
+    /** At rest at [box]: the window is the panel and its halo. */
+    private fun settle(b: CommandBarView, p: WindowManager.LayoutParams, box: Box) {
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = box.left - b.halo
+        p.y = box.top - b.halo
+        p.width = box.width + 2 * b.halo
+        p.height = WindowManager.LayoutParams.WRAP_CONTENT
+        b.setShield(false)
+        b.placeSettled(box.width)
+        shownBox = box
+        updateBar(b, p)
+    }
+
+    /**
+     * Moves the panel from [from] to [to]. [drop] is the bar's arrival: it falls into its place
+     * and swings a little past it, so the window gets some room on that side.
+     */
+    private fun startMorph(b: CommandBarView, p: WindowManager.LayoutParams, from: Box, to: Box, drop: Boolean) {
+        stopMorph()
+        val room = if (drop) dp(DROP_ROOM_DP) else 0
+        val upward = drop && from.top > to.top
+        val u = from.union(to)
+        val wx = u.left - b.halo
+        val wy = u.top - b.halo - (if (upward) room else 0)
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = wx
+        p.y = wy
+        p.width = u.width + 2 * b.halo
+        p.height = u.height + 2 * b.halo + room
+        b.setShield(false)
+        b.placeMoving(from.left - wx, from.top - wy, from.width, from.height)
+        shownBox = from
+        morphTo = to
+        updateBar(b, p)
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = if (drop) DROP_MS else BarMotion.durationMs(from, to, density)
+        a.interpolator = if (drop) OvershootInterpolator(1.4f) else PathInterpolator(0.2f, 0f, 0f, 1f)
+        a.addUpdateListener {
+            if (morph === a) {
+                val now = from.lerp(to, it.animatedValue as Float)
+                shownBox = now
+                b.placeMoving(now.left - wx, now.top - wy, now.width, now.height)
+            }
+        }
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (morph !== a) return
+                morph = null
+                morphTo = null
+                if (bar === b && barAdded) {
+                    settle(b, p, to)
+                    logPill()
+                }
+            }
+        })
+        morph = a
+        // Debug builds say that the panel moves; tools/device_test.py looks for this line.
+        if (BuildConfig.DEBUG) {
+            Log.i(Harness.LOG_TAG, "bar: moving [${from.left},${from.top},${from.right},${from.bottom}] to [${to.left},${to.top},${to.right},${to.bottom}] in ${a.duration} ms")
+        }
+        a.start()
+    }
+
+    private fun stopMorph() {
+        val a = morph ?: return
+        morph = null
+        morphTo = null
+        a.cancel()
+    }
+
+    /** The bar arrives: it falls into its place from beyond the nearest edge of the screen. */
+    private fun dropIn() {
+        val b = bar ?: return
+        val p = barParams ?: return
+        b.alpha = 1f
+        val to = shownBox ?: return
+        if (animationScale <= 0f || typing || dragging || morph != null) return
+        val from = if (to.top > screenH() / 2) to.copy(top = screenH() + b.halo) else to.copy(top = -to.height - b.halo)
+        startMorph(b, p, from, to, drop = true)
+    }
+
+    private fun updateBar(b: CommandBarView, p: WindowManager.LayoutParams) {
+        if (!barAdded) return
+        try {
+            wm.updateViewLayout(b, p)
+        } catch (e: Exception) {
+            // detached meanwhile
         }
     }
 
@@ -1255,6 +1414,10 @@ class OverlayController(
         /** The keyboard counts as gone after it was missing this many looks in a row. */
         const val IME_GONE_POLLS = 3
         const val AUTO_RESUME_COUNT_MS = 3000L
+        /** The collapsed pill is never narrower than this, whatever it says. */
+        const val MIN_PILL_DP = 120
+        const val DROP_MS = 420L
+        const val DROP_ROOM_DP = 12
         private val PILL_TOKEN = Any()
     }
 }

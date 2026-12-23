@@ -71,7 +71,7 @@ fi
 "$out/ff_engine_test" "$model"
 
 if [ "$with_real" = 1 ]; then
-    if [ -z "$real" ]; then real="$out/ff-exec-q35-08b-v2-Q8_0.gguf"; fi
+    if [ -z "$real" ]; then real="$out/ff-exec-q35-08b-v5-Q8_0.gguf"; fi
     "$root/tools/fetch_executor_model.sh" "$real"
     "$out/ff_model_test" "$real" "$root/tools/tests/golden_v1"
 fi
