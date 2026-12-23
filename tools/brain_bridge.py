@@ -768,7 +768,9 @@ class Bridge:
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self.step_waits[sg] = fut
         try:
-            await self.to_app("subgoal", sg=sg, subgoal=text, goal=(self.goal or text)[:500])
+            # `mode` is left out for the app's default: named steps first without the model (docs/04).
+            mode = {"mode": "model"} if getattr(self.args, "steps", "auto") == "model" else {}
+            await self.to_app("subgoal", sg=sg, subgoal=text, goal=(self.goal or text)[:500], **mode)
             try:
                 end = await asyncio.wait_for(asyncio.shield(fut), getattr(self.args, "step_seconds", None) or STEP_SECONDS)
             except asyncio.TimeoutError:
@@ -1087,8 +1089,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=["background", "dry-run"], default="background", help="dry-run: the brain plans, nothing is done on the phone")
     p.add_argument("--platform", choices=["android", "macos", "windows", "linux"], default="android",
                    help="what the brain plans for. android needs the brain of brain/setup.sh; an unchanged brain knows only the three computers")
-    p.add_argument("--steps", choices=["auto", "off"], default="auto",
-                   help="auto: when the phone runs its own model, the planner may hand it small steps (do \"step\"); off: the planner makes every tap")
+    p.add_argument("--steps", choices=["auto", "model", "off"], default="auto",
+                   help="auto: when the phone runs its own model, the planner may hand it small steps (do \"step\"), and the phone "
+                        "carries out a step that names its thing without the model; model: the same, but every step is the model's; "
+                        "off: the planner makes every tap")
     p.add_argument("--step-seconds", type=float, default=STEP_SECONDS,
                    help=f"how long the phone's model gets for one step (default {STEP_SECONDS:.0f}; the brain itself waits 150 s for the answer)")
     p.add_argument("--target", default="Phone", help="the name the brain gets for what it works in")

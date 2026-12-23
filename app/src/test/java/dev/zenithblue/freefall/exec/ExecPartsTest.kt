@@ -272,6 +272,19 @@ class ExecPartsTest {
         // Passed on with the goal filled in when the planner sent none.
         val out = Json.parseToJsonElement(Protocol.subgoal("s4", "Open Display", "")).jsonObject
         assertEquals("\"Open Display\"", out["goal"].toString())
+
+        // The mode (docs/04): "model" is kept and passed on; anything else is the default and is left out.
+        assertEquals("auto", sub.mode)
+        assertEquals("model", (Protocol.parseInbound("""{"v":1,"type":"subgoal","subgoal":"Open Display","mode":"model"}""") as Inbound.Subgoal).mode)
+        assertEquals("auto", (Protocol.parseInbound("""{"v":1,"type":"subgoal","subgoal":"Open Display","mode":"fast"}""") as Inbound.Subgoal).mode)
+        assertTrue("mode" !in out)
+        assertEquals("\"model\"", Json.parseToJsonElement(Protocol.subgoal("s5", "Open Display", "", "model")).jsonObject["mode"].toString())
+
+        // Who decided a step: the model unless the message says "rule".
+        assertEquals("model", step.by)
+        val ruled = Protocol.parseInbound(stepJson.replace("\"ok\":true", "\"ok\":true,\"by\":\"rule\"")) as Inbound.ExecStep
+        assertEquals("rule", ruled.by)
+        assertEquals("rule", LatencyLog.HEADER.split(",").zip(LatencyLog.stepLine(ruled).split(",")).toMap()["mode"])
     }
 
     @Test

@@ -1453,7 +1453,11 @@ async def check_executor(run: Run, ch: Check) -> None:
     and the check also says whether that page came up. Whether it did is reported and is not
     what passes the check: the check is about the path, not about how good the model is. With
     any other file the model is a stand-in that cannot operate a phone: its answer is expected
-    to be refused and turned into an `escalate`.
+    to be refused and turned into an `escalate`. Those subgoals are sent in mode "model".
+
+    Then DEVIATIONS item 92, with any model file: the same subgoal and "Open Display" (a row
+    below the fold of the Settings home screen) in the default mode have to be carried out by
+    the app's own code, without the model, and here the pages do have to come up.
     """
     hub, adb = run.hub, run.adb
     model = run.args.exec_model
@@ -1494,10 +1498,13 @@ async def check_executor(run: Run, ch: Check) -> None:
 
     seen = {"target": False}
 
-    async def one(sg: str, subgoal: str, goal: str, more: int) -> tuple[list[dict], dict | None, str]:
-        """Sends a subgoal; waits for its first step and for up to [more] further ones or its end."""
+    async def one(sg: str, subgoal: str, goal: str, more: int, mode: str = "") -> tuple[list[dict], dict | None, str]:
+        """Sends a subgoal; waits for its first step and for up to [more] further ones or its end.
+
+        mode "model": every step is the model's. Without it a step that names its thing is
+        carried out by the app's own code first (DEVIATIONS item 92)."""
         since = hub.mark()
-        await hub.send({"v": V, "type": "subgoal", "sg": sg, "subgoal": subgoal, "goal": goal})
+        await hub.send({"v": V, "type": "subgoal", "sg": sg, "subgoal": subgoal, "goal": goal, **({"mode": mode} if mode else {})})
         await hub.wait(lambda m: m.get("type") == "exec_step" and m.get("sg") == sg, since, wait_s)
         deadline = time.monotonic() + (wait_s if more else 0)
         while time.monotonic() < deadline:
@@ -1516,7 +1523,7 @@ async def check_executor(run: Run, ch: Check) -> None:
         return f"{m.get('prompt_tokens')} prompt tokens, {m.get('cached_tokens')} from the cache"
 
     since0 = hub.mark()
-    first, status, error = await one("t1", "Open Network & internet", "Turn on Wi-Fi", 3 if real else 0)
+    first, status, error = await one("t1", "Open Network & internet", "Turn on Wi-Fi", 3 if real else 0, mode="model")
     ready = next((m for _, m in hub.msgs[since0:] if m.get("type") == "exec_status" and m.get("state") == "ready"), None)
     if not first:
         decide(ch, False, f"no step came for a subgoal on this {abi} device with {what}; the executor said: {status or 'nothing'}" + (f"; the app answered: {error}" if error else ""))
@@ -1526,7 +1533,35 @@ async def check_executor(run: Run, ch: Check) -> None:
     after = run.where()
     page_open = seen["target"] or target_open()
     # A second subgoal on whatever screen is up now: the beginning of the prompt is reused.
-    second, _, _ = await one("t2", "Go back", "Turn on Wi-Fi", 0)
+    second, _, _ = await one("t2", "Go back", "Turn on Wi-Fi", 0, mode="model")
+
+    # The same step, and one for a row below the fold, without the model (DEVIATIONS item 92):
+    # the app's own code finds the row by its name, scrolls to it when it has to, taps it and
+    # says done. This needs no model, so it is checked with a stand-in file too.
+    async def named(sg: str, subgoal: str, goal: str, opened: Callable[[], bool]) -> tuple[list[dict], dict | None, bool]:
+        await adb.ashell(f"am force-stop {SETTINGS_PKG}")
+        await hub.ensure_running()
+        if not await run.open_app(SETTINGS_PKG):
+            return [], None, False
+        await hub.settle()
+        since = hub.mark()
+        await hub.send({"v": V, "type": "subgoal", "sg": sg, "subgoal": subgoal, "goal": goal})
+        end = await hub.wait(lambda m: m.get("type") == "exec_end" and m.get("sg") == sg, since, 60)
+        await hub.settle()
+        return steps_of(sg, since), end, opened()
+
+    def display_open() -> bool:
+        return hub.pkg() == SETTINGS_PKG and hub.find(lambda n: any(w in label(n) for w in ("Brightness", "Dark theme", "Screen timeout"))) is not None
+
+    n_steps, n_end, n_open = await named("r1", "Open Network & internet", "Turn on Wi-Fi", target_open)
+    d_steps, d_end, d_open = await named("r2", "Open Display", "Turn on dark theme", display_open)
+    by_rule = [m for m in n_steps + d_steps if m.get("by") == "rule" and not int(m.get("prompt_tokens") or 0)]
+    rules_good = (
+        bool(n_steps) and len(by_rule) == len(n_steps) + len(d_steps)
+        and n_end is not None and n_end.get("result") == "done" and n_open
+        and d_end is not None and d_end.get("result") == "done" and d_open
+        and any('"scroll"' in str(m.get("out")) for m in d_steps)
+    )
     code, csv = await asyncio.to_thread(adb.run, "exec-out", "run-as", PKG, "cat", "files/logs/bench.csv", timeout=30)
     rows = [ln for ln in csv.splitlines() if ln.startswith("exec:")]
     if rows:
@@ -1543,6 +1578,7 @@ async def check_executor(run: Run, ch: Check) -> None:
     if real:
         # The model has to have written an action the app carried out, not something refused.
         good = good and bool(act.get("ok")) and '"escalate"' not in outs[0] and outs[0].startswith('{"a":[')
+    good = good and rules_good
     decide(
         ch, good,
         f"with {what} on this {abi} emulator (its timings are in the log and are not the phone's): "
@@ -1550,10 +1586,15 @@ async def check_executor(run: Run, ch: Check) -> None:
         f"subgoal “Open Network & internet” on Settings home: {len(first)} step(s), the model wrote {outs}; "
         f"the first went out as an `act` that the app answered {'ok' if act and act.get('ok') else (str(act.get('err')) if act else 'NOT AT ALL')}; "
         + (f"the Network & internet page {'came up' if page_open else 'did NOT come up'} (at the end the screen was {after}); " if real else "")
-        + f"step 1: {nums(first[0])}; later steps reused {reused} tokens; bench.csv has {len(rows)} executor row(s)",
+        + f"step 1: {nums(first[0])}; later steps reused {reused} tokens; bench.csv has {len(rows)} executor row(s). "
+        f"Without the model (the app's own code for a step that names its thing): “Open Network & internet” took "
+        f"{[str(m.get('out')) for m in n_steps]} and ended {'`' + str(n_end.get('result')) + '`' if n_end else 'NOT AT ALL'}, the page "
+        f"{'came up' if n_open else 'did NOT come up'}; “Open Display”, a row below the fold, took {[str(m.get('out')) for m in d_steps]} "
+        f"and ended {'`' + str(d_end.get('result')) + '`' + (' (' + str(d_end.get('text'))[:80] + ')' if d_end.get('result') != 'done' else '') if d_end else 'NOT AT ALL'}, "
+        f"the Display page {'came up' if d_open else 'did NOT come up'}; {len(by_rule)} of {len(n_steps) + len(d_steps)} of those decisions were made without the model",
     )
-    for m in first + second:
-        log(f"  exec_step {m.get('sg')}#{m.get('step')}: {nums(m)}, prefill {m.get('prefill_ms')} ms, generate {m.get('generate_ms')} ms, "
+    for m in first + second + n_steps + d_steps:
+        log(f"  exec_step {m.get('sg')}#{m.get('step')} by {m.get('by') or 'model'}: {nums(m)}, prefill {m.get('prefill_ms')} ms, generate {m.get('generate_ms')} ms, "
             f"total {m.get('total_ms')} ms, out {str(m.get('out'))[:80]}")
 
 
@@ -1865,7 +1906,8 @@ async def check_bridge(run: Run, ch: Check) -> None:
             and (not do_ok or (end is not None and end.get("result") == "done"))
         )
         how = (
-            f"the step went to the on-device executor, which made {len(steps)} decision(s) "
+            f"the step went to the on-device executor, which made {len(steps)} decision(s), "
+            f"{sum(1 for m in steps if m.get('by') == 'rule')} of them without the model "
             f"({[str(m.get('out'))[:60] for m in steps]}) and ended it as "
             f"{'`' + str(end.get('result')) + '`' + (' (' + str(end.get('text'))[:80] + ')' if end.get('text') else '') if end else 'NOTHING within the time (taken back)'}; "
             f"the brain was answered {'ok' if do_ok else do_err}; the Network & internet page {'came up' if seen['target'] else 'did NOT come up'}"

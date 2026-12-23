@@ -48,13 +48,14 @@ class LatencyLog(context: Context) {
         fun benchLine(row: BenchRow): String = row.toCsv() + ",,,,,,"
 
         /**
-         * run_id `exec:<subgoal id>`, variant `executor`, mode `ondevice`, trial = the step.
+         * run_id `exec:<subgoal id>`, variant `executor`, mode `ondevice` (the model decided) or
+         * `rule` (a named step, without the model), trial = the step.
          * t_ready = the state was ready, t_recv = the model had decided, t_exec_end = the
          * dispatcher started on the action. total_ms = t_exec_end − t_ready.
          */
         fun stepLine(m: Inbound.ExecStep): String {
             val sg = m.sg.replace(',', '_').replace('\n', ' ')
-            return "exec:$sg,executor,ondevice,${m.step},,,,${m.tReadyNs},${m.tDecidedNs},${m.tDispatchNs},,${if (m.ok) 1 else 0}," +
+            return "exec:$sg,executor,${if (m.by == "rule") "rule" else "ondevice"},${m.step},,,,${m.tReadyNs},${m.tDecidedNs},${m.tDispatchNs},,${if (m.ok) 1 else 0}," +
                 "${m.promptTokens},${m.cachedTokens},${m.generatedTokens},${m.prefillMs},${m.generateMs},${m.totalMs}"
         }
     }

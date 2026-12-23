@@ -160,6 +160,15 @@ class ExecutorCommandsTest(unittest.TestCase):
         end = c.describe({"type": "exec_end", "sg": "s1", "result": "escalate", "text": "no such switch", "steps": 3}, screen)
         self.assertEqual("executor ended s1 after 3 step(s), escalate: no such switch", end)
 
+    def test_a_subgoal_for_the_model_only(self):
+        ids = c.Ids()
+        self.assertEqual(
+            {"v": 1, "type": "subgoal", "sg": "s1", "subgoal": "Open Display", "goal": "Dark theme", "mode": "model"},
+            c.parse_command("subgoal_model Open Display | Dark theme", ids),
+        )
+        with self.assertRaises(c.CommandError):
+            c.parse_command("subgoal_model", ids)
+
     def test_a_subgoal_can_be_taken_back(self):
         ids = c.Ids()
         self.assertEqual({"v": 1, "type": "subgoal_cancel", "sg": "s3"}, c.parse_command("subgoal_cancel s3", ids))

@@ -57,7 +57,8 @@ sealed class Inbound {
     /** [debounceMs] is null when the controller did not ask for one (the app's setting is used). */
     data class BenchStart(val variant: String, val n: Int, val mode: String, val debounceMs: Int? = null) : Inbound()
     /** Work for the on-device executor (docs/09 §3): passed on to it as it came. */
-    data class Subgoal(val sg: String, val subgoal: String, val goal: String) : Inbound()
+    /** [mode] is "auto" (a named step is tried without the model first) or "model" (the model only). */
+    data class Subgoal(val sg: String, val subgoal: String, val goal: String, val mode: String = "auto") : Inbound()
 
     /** The controller takes a subgoal back; an empty [sg] means whichever is in work. */
     data class SubgoalCancel(val sg: String) : Inbound()
@@ -77,6 +78,8 @@ sealed class Inbound {
         val tDispatchNs: Long,
         val ok: Boolean,
         val json: String,
+        /** Who decided the step: "model", or "rule" for a named step carried out without it. */
+        val by: String = "model",
     ) : Inbound()
 
     /** The on-device executor says that a subgoal is over, and how (docs/04). */
@@ -400,6 +403,7 @@ object Protocol {
                     sg = (string(obj["sg"]) ?: "").take(64),
                     subgoal = subgoal.take(MAX_SUBGOAL),
                     goal = (string(obj["goal"])?.trim().orEmpty()).take(MAX_SUBGOAL),
+                    mode = if (string(obj["mode"]) == "model") "model" else "auto",
                 )
             }
             "subgoal_cancel" -> Inbound.SubgoalCancel((string(obj["sg"]) ?: "").take(64))
@@ -417,6 +421,7 @@ object Protocol {
                 tDispatchNs = long(obj["t_dispatch_ns"]),
                 ok = (obj["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false,
                 json = text,
+                by = if (string(obj["by"]) == "rule") "rule" else "model",
             )
             "exec_end" -> {
                 val result = string(obj["result"]) ?: return Inbound.Invalid("exec_end needs result")
@@ -439,10 +444,11 @@ object Protocol {
     }
 
     /** A subgoal as the app passes it to the on-device executor. */
-    fun subgoal(sg: String, subgoal: String, goal: String): String = msg("subgoal") {
+    fun subgoal(sg: String, subgoal: String, goal: String, mode: String = "auto"): String = msg("subgoal") {
         put("sg", sg)
         put("subgoal", subgoal)
         put("goal", goal.ifEmpty { subgoal })
+        if (mode == "model") put("mode", mode)
     }
 
     /** A cancelled subgoal as the app passes it to the on-device executor. */

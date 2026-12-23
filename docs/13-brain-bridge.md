@@ -168,13 +168,18 @@ do "Open Network & internet"
 ```
 
 The bridge sends the step to the app as a `subgoal`, with the user's request as its `goal`. The
-phone's model then acts on each settled screen, with no round trip to the planner, until it says
-`done` or gives up. The bridge waits for the app's `exec_end` (docs/04) and answers the brain:
+phone then acts on each settled screen, with no round trip to the planner, until the step is
+`done` or given up on. A step that names its thing ("Open Network & internet", "Turn on Dark
+theme", "Scroll down to About phone") is carried out by the app's own code, which finds the
+element by its name and scrolls to it when it has to; the phone's model decides where that code
+cannot tell (DEVIATIONS item 92). `--steps model` sends every step to the model instead, to
+compare the two on the same tasks. The bridge waits for the app's `exec_end` (docs/04) and
+answers the brain:
 
 | How the step ended | What the brain gets |
 |---|---|
 | the phone's model said `done` | ok, and a fresh frame |
-| it gave up (`escalate`), ran out of steps or repeated itself | `step_not_done`, with its reason |
+| it gave up (`escalate`): the named thing is not there, the model went in circles, backed out of the app or ran out of steps (DEVIATIONS item 93) | `step_not_done`, with its reason |
 | the app's safety gate refused one of its taps | `step_not_done` |
 | no answer in 120 s | the step is taken back (`subgoal_cancel`), `step_not_done` |
 | the model on the phone is not there after all | `step_not_done` |

@@ -78,6 +78,8 @@ Then close and start Freefall once (or change the Executor setting) so it picks 
 - with no controller connected, type a request into the bar: it becomes the goal and the subgoal;
 - from a controller, `subgoal Open Display settings | Turn on dark theme` (subgoal, then the goal after `|`).
 
+A controller's step that names its thing ("Open Display", "Turn on Dark theme", "Scroll down to About phone") is carried out without the model: the app finds the element by its name, scrolls the list when it is not on the screen, taps it and reports `done`, or reports that it is not there. The model decides where that cannot tell, and always for a request typed into the bar. `subgoal_model …` in `tools/controller.py`, or `--steps model` in the bridge, sends a step to the model only. A step that goes in circles, backs out of its app or takes more than 12 decisions is ended with the reason ([docs/DEVIATIONS.md](docs/DEVIATIONS.md), items 92 and 93).
+
 Every step is a line in the timeline and a row in `logs/bench.csv` (Developer → Export logs): prompt tokens, tokens taken from the cache, prefill ms, generate ms and the total from "state ready" to "action dispatched". `python tools/exec_stats.py bench.csv` prints the median and p90 of those rows.
 
 **Status:** the engine's logic (cache reuse, limits, cancel) is tested on a computer with a 1 MB stand-in model (`tools/native_test.sh`) and with the real model (`tools/native_test.sh --model`), where the example of docs/10 gets the answer docs/10 expects. The whole path ran with the real model on the CI emulator, last with v5 (run 51235887079: the executor's process loaded it, and for the subgoal "Open Network & internet" on the Settings home screen the model tapped that row, the page came up, and it ended with `done`; later steps reused the fixed part of the prompt and every step was logged). For a row below the fold of that screen v2 answered with a scroll; v5 answers `back`, which would leave Settings (DEVIATIONS item 91). Nothing has been measured on a phone by this code: the timing targets of docs/09 §5 are open. Details are in [docs/DEVIATIONS.md](docs/DEVIATIONS.md), "What ran on a device".
@@ -111,6 +113,7 @@ draw path 100 100 140 120 180 160       clear d1 d2               clear   (every
 demo     (the UI demo: status, a streamed reply, a circle on the first switch, a tap on it, a note, a notice)
 dump     (debug builds: saves the raw accessibility tree behind the state to logs/)
 subgoal Open Display settings | Turn on dark theme   (work for the on-device executor)
+subgoal_model Open Display settings                  (the same, every step by the model)
 confirm a18 0 yes    resume    stop    bench native 30
 ```
 

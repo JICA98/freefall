@@ -755,6 +755,15 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("bad_command: this phone has no model for steps", brain.results[0]["error"])
         self.assertEqual([], phone.subgoals)
 
+    async def test_steps_can_be_sent_to_the_model_only(self):
+        # --steps model: for comparing the phone's model with the app's own handling of named steps.
+        brain = StandInBrain(['open "Settings"', f'do "{self.STEP}"'])
+        phone = FakePhone()
+        phone.executor = {self.STEP: [{"tap": "e12"}]}
+        await self.start(brain, phone, text="show me the network settings", steps="model")
+        self.assertEqual("done", await asyncio.wait_for(self.ended, 15))
+        self.assertEqual([{"v": 1, "type": "subgoal", "sg": "g1", "subgoal": self.STEP, "goal": "show me the network settings", "mode": "model"}], phone.subgoals)
+
     async def test_steps_can_be_switched_off(self):
         brain = StandInBrain(['open "Settings"'])
         phone = FakePhone()
