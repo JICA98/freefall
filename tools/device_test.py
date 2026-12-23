@@ -1430,8 +1430,8 @@ async def check_draw(run: Run, ch: Check) -> None:
     )
 
 
-EXEC_MODEL_NAME = "ff-exec-q35-08b-v2-Q8_0.gguf"
-EXEC_MODEL_SHA256 = "6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6"
+EXEC_MODEL_NAME = "ff-exec-q35-08b-v5-Q8_0.gguf"
+EXEC_MODEL_SHA256 = "3bab52f65256cc21fae2dc1bd4dcb5cd3becef310bb0d6a46c68b40b66d3c16e"
 
 
 def sha256_of(path: Path) -> str:
@@ -1448,7 +1448,7 @@ async def check_executor(run: Run, ch: Check) -> None:
     through JNI, decides steps for a subgoal from the v1 prompt, sends them as `act`, reports
     each step's numbers, reuses the prompt's beginning and writes the steps to bench.csv.
 
-    With the executor's own model (--exec-model is the file of docs/10, told by its SHA-256)
+    With the executor's own model (--exec-model is the v5 file, told by its SHA-256)
     the model is asked to open "Network & internet", a row that is on the Settings home screen,
     and the check also says whether that page came up. Whether it did is reported and is not
     what passes the check: the check is about the path, not about how good the model is. With

@@ -231,11 +231,12 @@ class ExecPartsTest {
     }
 
     @Test
-    fun theModelIsTheOneOfDocs11() {
-        // docs/11: ff-exec-q35-08b-v2-Q8_0.gguf at the root of jica98/ff-exec-q35-08b-v2, 811,841,152 bytes.
-        assertEquals("ff-exec-q35-08b-v2-Q8_0.gguf", ModelStore.MODEL_NAME)
-        assertEquals("https://huggingface.co/jica98/ff-exec-q35-08b-v2/resolve/main/ff-exec-q35-08b-v2-Q8_0.gguf", ModelStore.MODEL_URL)
-        assertEquals("6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6", ModelStore.MODEL_SHA256)
+    fun theModelIsV5() {
+        // ff-exec-q35-08b-v5-Q8_0.gguf at the root of jica98/ff-exec-q35-08b-v5, 811,841,152 bytes: the
+        // size and the SHA-256 that Hugging Face lists for the file, and that a download here had.
+        assertEquals("ff-exec-q35-08b-v5-Q8_0.gguf", ModelStore.MODEL_NAME)
+        assertEquals("https://huggingface.co/jica98/ff-exec-q35-08b-v5/resolve/main/ff-exec-q35-08b-v5-Q8_0.gguf", ModelStore.MODEL_URL)
+        assertEquals("3bab52f65256cc21fae2dc1bd4dcb5cd3becef310bb0d6a46c68b40b66d3c16e", ModelStore.MODEL_SHA256)
         assertEquals(811_841_152L, ModelStore.MODEL_BYTES)
         assertEquals(ModelStore.MODEL_SHA256, ModelStore.normalizeSha(ModelStore.MODEL_SHA256))
     }

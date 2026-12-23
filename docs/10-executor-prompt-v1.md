@@ -10,6 +10,11 @@ differs from it moves the model off what it was trained on, so port it exactly a
 > (`ff-exec-q35-08b-v2-Q8_0.gguf` at the repository's root, 811,841,152 bytes,
 > sha256 `6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6`). The prompt format below is unchanged.
 >
+> **Update, 2026-12-23:** the app now loads **v5**, `jica98/ff-exec-q35-08b-v5`
+> (`ff-exec-q35-08b-v5-Q8_0.gguf` at the repository's root, 811,841,152 bytes,
+> sha256 `3bab52f65256cc21fae2dc1bd4dcb5cd3becef310bb0d6a46c68b40b66d3c16e`). No document came with v5; why the
+> prompt format is taken to be unchanged, and where v5 answers differently from v2, is in DEVIATIONS item 91.
+>
 > **Update, docs/12:** the budget below is no longer 3,200 characters. The element lines may take **900 tokens** of the
 > model's tokenizer, and a cut of a text never leaves half an emoji. The steps of the budget are the same.
 

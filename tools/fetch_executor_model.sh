@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches the executor's model of docs/11 (the Q8_0 GGUF of jica98/ff-exec-q35-08b-v2 on
+# Fetches the executor's model, v5 (the Q8_0 GGUF of jica98/ff-exec-q35-08b-v5 on
 # Hugging Face, 812 MB) and checks its SHA-256. A file that is already there and has the right
 # hash is left alone; a download that was cut off continues.
 #
@@ -7,8 +7,8 @@
 set -euo pipefail
 
 dest="${1:?usage: tools/fetch_executor_model.sh <destination file>}"
-url="https://huggingface.co/jica98/ff-exec-q35-08b-v2/resolve/main/ff-exec-q35-08b-v2-Q8_0.gguf"
-want="6722a5398d2107e5b24cf4061613fd1ffd52dc306047a978248a3361a26d9cb6"
+url="https://huggingface.co/jica98/ff-exec-q35-08b-v5/resolve/main/ff-exec-q35-08b-v5-Q8_0.gguf"
+want="3bab52f65256cc21fae2dc1bd4dcb5cd3becef310bb0d6a46c68b40b66d3c16e"
 
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 
