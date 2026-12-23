@@ -80,6 +80,13 @@ from the last screen the app reported: the app in front is Settings, and an elem
 words that are on that page and not on the list that leads to it. That is a weaker check, and the
 tables say which check a task has.
 
+The requests are worded so that the planner gets them. The brain answers some requests by
+itself, without asking its planner: "go back", and "open" followed by up to four words, which it
+takes for an app's name. "Open the display settings" became `open "display settings"`, no app has
+that name, and the task ended within a second (seen on the emulator, with any planner it would be
+the same). So the page tasks say "Show me the display settings" and the like, and a test asks the
+brain's own code that none of the 20 is taken that way. Keep it in mind for tasks of your own.
+
 Left out on purpose: anything that cuts the connection to the computer (Wi-Fi, airplane mode,
 mobile data), anything that leaves something behind that adb cannot take away again (an alarm, a
 contact, a message), and anything that cannot be set while the phone charges (battery saver).
@@ -126,7 +133,8 @@ its model provider (docs/13, "What leaves the phone"):
   `planner_actions` (what the planner wrote and did itself), `steps` (handed to the phone) with
   `step_ends`, `do` (each step's own words and how the bridge answered the planner), `by_code` and
   `by_model` (who made the phone's decisions), `questions` (the planner asked the user something;
-  nobody answers during a measurement, so it is a no), `touched` (someone touched the phone).
+  nobody answers during a measurement, so it is a no), `touched` (someone touched the phone),
+  `refused` (actions the phone did not carry out, with its reason).
 - `results.md`: the two tables. By way: runs, done on the phone, said done by the planner, the
   median seconds of the runs that were done, and who did the work. By task: one cell per way.
 - `logs/`: the bridge's own log of every run, every message of both sides (screenshots as their
@@ -154,7 +162,8 @@ a finding. `--repeat 3` gives sixty runs per way.
 
 `tools/tests/test_measure.py`:
 
-- the task file (20 tasks, each with a check; none cuts the link or leaves something behind);
+- the task file (20 tasks, each with a check; none cuts the link or leaves something behind; in
+  `brain/.venv`, none is answered by the brain without its planner);
 - the page checks on real emulator screens (`tools/tests/golden_v1`): each page is told from the
   Settings list, from the other pages and from the launcher;
 - the tasks' own commands against a pretend phone that keeps the settings they name: reset,

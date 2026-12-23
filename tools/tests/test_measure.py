@@ -115,6 +115,18 @@ class TaskFileTest(unittest.TestCase):
         for t in self.spec["tasks"]:
             self.assertIsNone(re.search(r"wi-?fi|airplane|mobile data", t["say"].lower()), t["say"])
 
+    @unittest.skipUnless(HAVE_BRAIN, "needs the brain of brain/setup.sh in this Python")
+    def test_every_request_reaches_the_planner(self):
+        # The brain answers some requests by itself, without its planner: "go back", and "open X"
+        # with up to four words, which it takes for an app's name ("Open the display settings"
+        # became open "display settings" and ended at once: seen on the emulator). A request
+        # that is measured has to be one the planner gets.
+        from freefall import instant  # noqa: PLC0415
+
+        self.assertIsNotNone(instant.match("Open the display settings", platform="android"))
+        for t in self.spec["tasks"]:
+            self.assertIsNone(instant.match(t["say"], platform="android"), t["say"])
+
     def test_a_mistake_in_the_file_shows_before_the_first_run(self):
         for broken, word in (
             ({"tasks": []}, "no tasks"),
@@ -326,6 +338,12 @@ class MeasurementTest(unittest.IsolatedAsyncioTestCase):
         rows = await self.run_it(brain, phone, [NETWORK], ways="off")
         self.assertEqual(("done", True), (rows[0]["ended"], rows[0]["done"]))
 
+    async def test_what_the_phone_refused_is_kept_with_the_run(self):
+        brain = self.StandInBrain(['open "Nothing"'])
+        phone = AnsweringPhone()
+        rows = await self.run_it(brain, phone, [NETWORK], ways="off")
+        self.assertEqual(("stopped", False, [{"err": "bad_action"}]), (rows[0]["ended"], rows[0]["done"], rows[0]["refused"]))
+
     async def test_a_phone_without_its_own_model_is_measured_one_way(self):
         brain = self.StandInBrain(['open "Settings"', "press #2"])
         phone = AnsweringPhone()  # executor None: its hello has no `executor`
@@ -448,6 +466,7 @@ class RealBrainMeasurementTest(MeasurementTest):
 
     # The other cases are about this script, not about the planner: once, above, is enough.
     test_a_phone_without_its_own_model_is_measured_one_way = None
+    test_what_the_phone_refused_is_kept_with_the_run = None
     test_the_page_is_judged_from_a_fresh_look_at_the_screen = None
     test_a_task_that_is_done_before_it_starts_is_not_run = None
     test_a_run_that_takes_too_long_is_ended_and_the_step_taken_back = None

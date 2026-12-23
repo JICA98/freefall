@@ -59,13 +59,13 @@
     {"id": "touch-sounds-off", "say": "Turn off touch sounds",
      "reset": ["settings put system sound_effects_enabled 1"], "check": {"adb": "settings get system sound_effects_enabled", "want": "^0$"}, "solve": ["settings put system sound_effects_enabled 0"]},
 
-    {"id": "page-display", "say": "Open the display settings",
+    {"id": "page-display", "say": "Show me the display settings",
      "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(brightness level|adaptive brightness|auto[- ]brightness|screen timeout|auto screen off)"]}}},
-    {"id": "page-battery", "say": "Open the battery settings",
+    {"id": "page-battery", "say": "Take me to the battery settings",
      "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(battery usage|battery saver|power saving mode|battery percentage|battery health)"]}}},
-    {"id": "page-sound", "say": "Open the sound settings",
+    {"id": "page-sound", "say": "I want to see the sound settings",
      "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(media volume|ring volume|alarm volume|call volume|phone ringtone|ringtone)"]}}},
-    {"id": "page-about", "say": "Open the About phone page in Settings",
+    {"id": "page-about", "say": "Show the About phone page in Settings",
      "reset": [], "check": {"screen": {"pkg": "settings", "all": ["^(android version|build number|device name|model\\b|imei)"]}}}
   ]
 }

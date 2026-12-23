@@ -370,6 +370,7 @@ class AppProxy:
         self.by_model = 0  # decisions of the phone's model
         self.step_ends: list[str] = []
         self.touched = False  # the user touched the phone or pressed stop
+        self.refused: list[dict] = []  # actions the phone did not carry out, with its reason
         self.said: list[str] = []
         phone.proxy = self
 
@@ -384,6 +385,11 @@ class AppProxy:
             self.step_ends.append(str(msg.get("result")))
         elif t == "stopped" or (t == "paused" and msg.get("by") == "user"):
             self.touched = True
+        elif t == "action_result" and msg.get("ok") is False and len(self.refused) < 10:
+            entry = {"err": str(msg.get("err"))}
+            if msg.get("candidates") is not None:
+                entry["candidates"] = msg["candidates"]
+            self.refused.append(entry)
         self.inbox.put_nowait(raw)
 
     def end(self) -> None:
@@ -569,7 +575,7 @@ async def run_one(phone: Phone, adb: Any, spec: dict, task: dict, way: str, args
     row.update(
         ended=ended, done=done, seconds=round(seconds, 1), planner_lines=lines, planner_actions=proxy.acts,
         steps=proxy.subgoals, step_ends=proxy.step_ends, do=steps, by_code=proxy.by_rule, by_model=proxy.by_model,
-        questions=proxy.asks, touched=proxy.touched,
+        questions=proxy.asks, touched=proxy.touched, refused=proxy.refused,
     )
     return row
 

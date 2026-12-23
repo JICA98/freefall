@@ -1937,7 +1937,7 @@ async def check_measure(run: Run, ch: Check, cmds: Check) -> None:
     [cmds]: `--check-tasks`. Every task that is checked with adb is reset, read ("not done"),
     changed by adb and read again ("done") on this Android, and the settings are put back.
 
-    [ch]: one task ("Open the display settings") run the three ways with the brain's scripted
+    [ch]: one task ("Show me the display settings") run the three ways with the brain's scripted
     offline model as the planner. The script opens Settings and writes `do "Open Display"`; it
     has no taps of its own. So `off` cannot get there (the planner is not offered `do`), `model`
     leaves the step to the phone's model, and `auto` lets the phone's code carry it out. What
@@ -2086,6 +2086,7 @@ async def check_measure(run: Run, ch: Check, cmds: Check) -> None:
             f"{way}: the planner ended with `{r['ended']}`, the phone says {'done' if r['done'] else 'NOT done'}; "
             f"{r['planner_actions']} action(s) of the planner's own, {r['steps']} step(s) handed over {r.get('step_ends')}, "
             f"{r['by_code']} decision(s) by the phone's code and {r['by_model']} by its model"
+            + (f"; the phone refused {r['refused']}" if r.get("refused") else "")
         )
 
     off, model, auto = rows.get("off"), rows.get("model"), rows.get("auto")
@@ -2102,7 +2103,7 @@ async def check_measure(run: Run, ch: Check, cmds: Check) -> None:
         detail = "this phone runs no executor, so only `off` was run; " + told("off")
     decide(
         ch, bool(good),
-        f"`tools/measure.py --only page-display` (“Open the display settings”, planner: the brain's scripted offline model, which opens "
+        f"`tools/measure.py --only page-display` (“Show me the display settings”, planner: the brain's scripted offline model, which opens "
         f"Settings and writes `do \"Open Display\"`) ended with exit code {code2}; {detail}. No real model planned anything here"
         + (", and an emulator's timings are not a phone's" if getattr(run, "is_emulator", False) else ""),
     )
