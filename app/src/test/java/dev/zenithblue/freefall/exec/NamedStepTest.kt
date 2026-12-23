@@ -138,8 +138,10 @@ class NamedStepTest {
         // The last scroll moved nothing: the bottom. Now up, until that moves nothing either.
         assertEquals("up", scrolled(missing.next(moved.copy(seq = 3))))
         assertEquals("up", scrolled(missing.next(s.copy(seq = 4))))
-        val gave = missing.next(s.copy(seq = 5)) as NamedStep.Decision.GiveUp
+        val gave = missing.next(s.copy(seq = 5)) as NamedStep.Decision.NotHere
         assertTrue(gave.why, gave.why.contains("“Omega”") && gave.why.contains("both ends"))
+        // Every screen it looked at is remembered, so that it is not asked there again.
+        assertEquals(setOf(NamedStep.fingerprint(s), NamedStep.fingerprint(moved)), missing.visited)
     }
 
     @Test

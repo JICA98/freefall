@@ -419,26 +419,77 @@ class ExecutorLoopTest {
         assertTrue(engine.prompts.isEmpty())
     }
 
-    @Test
-    fun aThingThatIsNotThereEndsTheStepWithTheReason() {
-        val engine = FakeEngine()
-        val l = start(engine, rules = true)
-        val list = UiNode("e1", "list", "", "", "list", 0, 200, 1000, 1000, "s")
-        l.onMessage(subgoal("Open Developer options"))
-        next("get_state")
-        // The same screen after every scroll: the list is at its end in both directions.
-        val (down, _) = turn(l, screen(7, nodes = arrayOf(list, display)))
+    private val pageList = UiNode("e1", "list", "", "", "list", 0, 200, 1000, 1000, "s")
+    private val battery = UiNode("e31", "btn", "Battery; 100%", "", "", 0, 300, 1000, 380, "c")
+
+    /** The rules scroll a page that has no such row to both ends; the answers say the list did not move. */
+    private fun scanInVain(l: ExecutorLoop, seq: Long, vararg nodes: UiNode) {
+        val (down, _) = turn(l, screen(seq, nodes = arrayOf(*nodes)))
         assertEquals("""[{"scroll":{"dir":"down"}}]""", actions(down).toString())
         next("get_state")
-        val (up, _) = turn(l, screen(7, nodes = arrayOf(list, display)))
+        val (up, _) = turn(l, screen(seq, nodes = arrayOf(*nodes)))
         assertEquals("""[{"scroll":{"dir":"up"}}]""", actions(up).toString())
         next("get_state")
-        val (gaveUp, _) = turn(l, screen(7, nodes = arrayOf(list, display)))
-        assertTrue(actions(gaveUp)[0].jsonObject["escalate"]!!.jsonPrimitive.content.contains("“Developer options” is not on this screen"))
+    }
+
+    @Test
+    fun aThingOnAnotherPageIsFoundAfterTheModelWentThere() {
+        // On the Battery page, "Open Display": not here. The model says where to go; the rules find the row there.
+        val engine = FakeEngine("""{"a":[{"key":"back"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        scanInVain(l, 7, pageList, battery)
+        val (back, step) = turn(l, screen(7, nodes = arrayOf(pageList, battery)))
+        assertEquals("""[{"key":"back"}]""", actions(back).toString())
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        // The model saw what the rules had done.
+        assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"scroll":{"dir":"down"}},{"scroll":{"dir":"up"}}],"pkg""""))
+        next("get_state")
+        val (tap, tapped) = turn(l, screen(8, nodes = arrayOf(pageList, display, battery)))
+        assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+        assertEquals("rule", tapped["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        val (done, _) = turn(l, screen(9, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(done).toString())
+        assertEquals("done", next("exec_end")["result"]!!.jsonPrimitive.content)
+        assertEquals("the model was asked once", 1, l.stepsRun)
+    }
+
+    @Test
+    fun aThingThatIsOnNeitherPageEndsTheStepWithTheReason() {
+        val engine = FakeEngine("""{"a":[{"key":"back"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Developer options"))
+        next("get_state")
+        scanInVain(l, 7, pageList, battery)
+        turn(l, screen(7, nodes = arrayOf(pageList, battery)))      // the model: back
+        next("get_state")
+        scanInVain(l, 8, pageList, display)
+        val (gaveUp, step) = turn(l, screen(8, nodes = arrayOf(pageList, display)))
+        val why = actions(gaveUp)[0].jsonObject["escalate"]!!.jsonPrimitive.content
+        assertTrue(why, why.contains("“Developer options” is not on this screen") && why.contains("the page before"))
+        assertEquals("rule", step["by"]!!.jsonPrimitive.content)
         val end = next("exec_end")
         assertEquals("escalate", end["result"]!!.jsonPrimitive.content)
         assertTrue(end["text"]!!.jsonPrimitive.content.contains("both ends"))
-        assertTrue(engine.prompts.isEmpty())
+    }
+
+    @Test
+    fun theRulesAreNotAskedAgainOnAScreenTheyLeftToTheModel() {
+        // Two rows called OK: the rules cannot tell, and say so only once for this screen.
+        val ok1 = UiNode("e5", "btn", "OK", "", "", 0, 300, 400, 380, "c")
+        val ok2 = UiNode("e6", "btn", "OK", "", "", 500, 300, 900, 380, "c")
+        val engine = FakeEngine("""{"a":[{"wait":{"until":"stable"}}]}""", """{"a":[{"tap":"e1"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Tap OK"))
+        next("get_state")
+        val (_, first) = turn(l, screen(7, nodes = arrayOf(ok1, ok2)))
+        assertEquals("model", first["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        val (act, second) = turn(l, screen(7, nodes = arrayOf(ok1, ok2)))
+        assertEquals("model", second["by"]!!.jsonPrimitive.content)
+        assertEquals("""[{"tap":"e5"}]""", actions(act).toString())
     }
 
     @Test

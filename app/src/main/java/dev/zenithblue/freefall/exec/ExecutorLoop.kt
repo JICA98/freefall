@@ -70,6 +70,18 @@ class ExecutorLoop(
         var heldPrint = ""
         var heldUntilNs = 0L
         var startHeld = false
+
+        /** Whether this step is one the rules read at all ([NamedStep.parse]). */
+        val ruled = named != null
+
+        /** Screens the rules have looked at and left to the model: they are not asked there again. */
+        val ruledOut = HashSet<String>()
+
+        /** How often the rules have started on a new stretch of screens. */
+        var ruleTurns = 1
+
+        /** Pages whose list was looked through without finding the name. */
+        var notHere = 0
     }
 
     private class Pending(
@@ -256,13 +268,29 @@ class ExecutorLoop(
             }
             return
         }
-        if (named != null) {
-            when (val d = named.next(s)) {
+        // After the model has had its turn, the rules look again on a screen they have not
+        // seen: the model says where to go ("back"), the rules find the name there.
+        var rule = named
+        if (rule == null && t.ruled && print !in t.ruledOut && t.ruleTurns < MAX_RULE_TURNS) {
+            rule = NamedStep.parse(t.subgoal)
+            t.named = rule
+            t.ruleTurns++
+        }
+        if (rule != null) {
+            val d = rule.next(s)
+            when (d) {
                 is NamedStep.Decision.Act -> { byRule(t, s, print, d.actions, null); return }
                 NamedStep.Decision.Done -> { byRule(t, s, print, buildJsonArray { add(buildJsonObject { put("done", t.subgoal) }) }, null); return }
                 is NamedStep.Decision.GiveUp -> { byRule(t, s, print, null, d.why); return }
-                NamedStep.Decision.Pass -> t.named = null      // the model's, from here on
+                is NamedStep.Decision.NotHere -> {
+                    // Not on this page. Once, the model may know where else; a second page without it is the end.
+                    if (++t.notHere >= MAX_NOT_HERE) { byRule(t, s, print, null, d.why + ", and so was the page before"); return }
+                }
+                NamedStep.Decision.Pass -> Unit
             }
+            // The model's turn on this screen.
+            t.ruledOut.addAll(rule.visited)
+            t.named = null
         }
 
         // The screen in format v1 (docs/10); `view` knows which stable id each of its lines stands for.
@@ -447,6 +475,10 @@ class ExecutorLoop(
         const val MAX_STEPS = 12
         const val MAX_SAME = 2
         const val MAX_OUT = 200
+
+        /** The rules start over on a new screen this often in one step, and give up on the second page without the name. */
+        const val MAX_RULE_TURNS = 4
+        const val MAX_NOT_HERE = 2
 
         /**
          * How long after an action's answer its screen may still be on the way. The same

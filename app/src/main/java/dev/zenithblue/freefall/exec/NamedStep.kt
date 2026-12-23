@@ -17,6 +17,8 @@ import kotlinx.serialization.json.put
  *
  * It is careful on purpose. It acts only on a name that fits one element, it never guesses
  * between two, and whatever it does not understand it leaves to the model ([Decision.Pass]).
+ * One object looks at one stretch of screens; after the model has had its turn the loop
+ * starts a new one on the next screen that is new ([visited]).
  * What it sends are ordinary actions: the safety gate and the touch arbiter see them like any
  * other.
  *
@@ -44,6 +46,13 @@ class NamedStep private constructor(
         /** The step cannot be finished, and why; the planner is told. */
         class GiveUp(val why: String) : Decision()
 
+        /**
+         * The list was looked through to both ends and the name is not on this page. It may be
+         * on another one: where to go from here is the model's to say, once; after that this
+         * is the end of the step, with [why].
+         */
+        class NotHere(val why: String) : Decision()
+
         /** Not for this code: the model decides, from here on. */
         object Pass : Decision()
     }
@@ -61,9 +70,13 @@ class NamedStep private constructor(
     var decisions = 0
         private set
 
+    /** The screens this has looked at, by their prints: where it need not be asked again. */
+    val visited = HashSet<String>()
+
     fun next(s: ScreenState): Decision {
         decisions++
         val print = fingerprint(s)
+        visited.add(print)
         if (phase == Phase.TAPPED) return afterTap(s, print)
         // On the home screen a name is an app's, and opening apps is `open_app`: the model's.
         if (homeApp(s.pkg)) return Decision.Pass
@@ -79,10 +92,10 @@ class NamedStep private constructor(
         seekPkg = s.pkg
         if (scrolls > 0 && print == before) {
             // The last scroll moved nothing: this end of the list is reached.
-            if (!down) return Decision.GiveUp("“$shown” is not on this screen: the list was scrolled to both ends")
+            if (!down) return Decision.NotHere("“$shown” is not on this screen: the list was scrolled to both ends")
             down = false
         }
-        if (scrolls >= MAX_SCROLLS) return Decision.GiveUp("“$shown” did not come up in $MAX_SCROLLS scrolls")
+        if (scrolls >= MAX_SCROLLS) return Decision.NotHere("“$shown” did not come up in $MAX_SCROLLS scrolls")
         scrolls++
         before = print
         return Decision.Act(buildJsonArray { add(buildJsonObject { put("scroll", buildJsonObject { put("dir", if (down) "down" else "up") }) }) })
