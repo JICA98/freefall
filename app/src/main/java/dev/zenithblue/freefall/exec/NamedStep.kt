@@ -234,7 +234,7 @@ class NamedStep private constructor(
 
         private fun containsWords(label: String, name: String): Boolean = " $label ".contains(" $name ")
 
-        private fun homeApp(pkg: String): Boolean = pkg.contains("launcher") || pkg.endsWith(".home")
+        internal fun homeApp(pkg: String): Boolean = pkg.contains("launcher") || pkg.endsWith(".home")
 
         /**
          * Whether the screen has a list worth scrolling through: at least 30 % of the screen

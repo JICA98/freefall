@@ -53,8 +53,8 @@ class ExecutorLoopTest {
     private var loop: ExecutorLoop? = null
 
     /** [rules] off: the model decides every step, as before named steps were taken without it. */
-    private fun start(engine: FakeEngine, rules: Boolean = false): ExecutorLoop {
-        val l = ExecutorLoop(engine, { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock }, rules, pause = {})
+    private fun start(engine: FakeEngine, rules: Boolean = false, afterActMs: Long = 0): ExecutorLoop {
+        val l = ExecutorLoop(engine, { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock }, rules, pause = {}, afterActMs = afterActMs)
         loop = l
         thread(isDaemon = true) { l.runSteps() }
         return l
@@ -576,5 +576,82 @@ class ExecutorLoopTest {
         assertTrue(engine.prompts.isEmpty())
         val (act, _) = turn(l, screen(8, nodes = arrayOf(display)))
         assertEquals("""[{"tap":"e30"}]""", actions(act).toString())
+    }
+
+    // ---- An action is answered before its screen is there ----
+
+    @Test
+    fun theScreenFromBeforeATapIsNotDecidedOnWhileTheNewOneIsOnItsWay() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine, afterActMs = 2000)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        // The app answers with what it has: still the old screen. The model is not asked about it.
+        l.onMessage(home)
+        nothingSent()
+        assertEquals(1, engine.prompts.size)
+        // The page the tap opened arrives: now it is.
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.last().contains("Dark theme"))
+    }
+
+    @Test
+    fun aTapThatChangesNothingIsSeenAsThatAfterTheWait() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine, afterActMs = 400)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        val before = System.nanoTime()
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        l.onMessage(home)
+        // Nothing else comes. After the wait the unchanged screen is what the tap led to.
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        assertTrue(System.nanoTime() - before >= 350_000_000L)
+    }
+
+    @Test
+    fun aNamedTapWaitsForItsScreenInsteadOfHandingOver() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 2000)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        l.onMessage(home)
+        nothingSent()
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    @Test
+    fun aNamedStepThatBeginsOnTheHomeScreenWaitsForTheAppThatIsOpening() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 2000)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        // The planner has just opened Settings; the home screen is still what the app has.
+        l.onMessage(screen(6, pkg = "com.android.launcher3", nodes = arrayOf(UiNode("e1", "btn", "Settings", "", "", 100, 100, 300, 300, "c"))))
+        nothingSent()
+        l.onMessage(screen(7, nodes = arrayOf(display, search)))
+        assertEquals("""[{"tap":"e30"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
     }
 }

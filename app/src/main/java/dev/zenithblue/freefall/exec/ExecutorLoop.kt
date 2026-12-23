@@ -31,6 +31,8 @@ import kotlinx.serialization.json.put
  * @param rules whether named steps are tried without the model; a `subgoal` with
  *   `"mode":"model"` switches that off for itself
  * @param pause waits on the model's thread; tests do not wait
+ * @param afterActMs how long the screen gets to show what an action did, before the screen
+ *   as it was is taken for the result ([AFTER_ACT_MS]; tests that are not about this use 0)
  */
 class ExecutorLoop(
     private val engine: ExecEngine,
@@ -38,6 +40,7 @@ class ExecutorLoop(
     private val nowNs: () -> Long,
     private val rules: Boolean = true,
     private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val afterActMs: Long = AFTER_ACT_MS,
 ) {
     private class Task(val sg: String, val subgoal: String, val goal: String, var named: NamedStep?) {
         val last = ArrayList<JsonElement>()
@@ -58,6 +61,15 @@ class ExecutorLoop(
         val seen = HashMap<String, Int>()
         var lastPrint = ""
         var emptyWaits = 0
+
+        /**
+         * An action is answered before the screen it leads to is reported: a tap answers in
+         * milliseconds, the page it opens follows some hundred later. A screen that still has
+         * this print is therefore not decided on until [heldUntilNs]; "" when nothing is held.
+         */
+        var heldPrint = ""
+        var heldUntilNs = 0L
+        var startHeld = false
     }
 
     private class Pending(
@@ -161,11 +173,21 @@ class ExecutorLoop(
             val t: Task
             val s: ScreenState
             synchronized(lock) {
-                while (!closed && !ready()) lock.wait()
+                while (!closed) {
+                    if (!ready()) {
+                        lock.wait()
+                        continue
+                    }
+                    // Ready, but maybe still the screen from before the last action.
+                    val left = heldFor(task!!, state!!)
+                    if (left <= 0) break
+                    lock.wait(left)
+                }
                 if (closed) return
                 t = task!!
                 s = state!!
                 fresh = false
+                t.heldPrint = ""
             }
             step(t, s)
         }
@@ -184,6 +206,12 @@ class ExecutorLoop(
         return task != null && !paused && pending == null && fresh && s.stable && !s.loading
     }
 
+    /** Milliseconds this screen is still to be kept back as "what was there before the action"; 0 = decide. */
+    private fun heldFor(t: Task, s: ScreenState): Long {
+        if (t.heldPrint.isEmpty() || NamedStep.fingerprint(s) != t.heldPrint) return 0
+        return ((t.heldUntilNs - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
+    }
+
     private fun askForState() {
         if (asked) return
         asked = true
@@ -193,7 +221,7 @@ class ExecutorLoop(
     private fun step(t: Task, s: ScreenState) {
         // A window that is listed before it has content gives a state with nothing in it
         // (DEVIATIONS item 85). Nothing can be decided on that: look again in a moment.
-        if (s.pkg.isEmpty() && s.nodes.isEmpty() && t.emptyWaits < MAX_EMPTY_WAITS) {
+        if (s.nodes.isEmpty() && t.emptyWaits < MAX_EMPTY_WAITS) {
             t.emptyWaits++
             pause(EMPTY_WAIT_MS)
             synchronized(lock) { if (!closed && task === t && !paused && pending == null) askForState() }
@@ -215,6 +243,19 @@ class ExecutorLoop(
 
         // A step that names its thing: plain code first.
         val named = t.named
+        if (named != null && !t.startHeld && named.decisions == 0 && NamedStep.homeApp(s.pkg) && afterActMs > 0) {
+            // The step begins on the home screen: an app the planner has just opened may still
+            // be on its way. Give it the time an action gets before taking this for the screen.
+            t.startHeld = true
+            synchronized(lock) {
+                if (closed || task !== t) return
+                t.heldPrint = print
+                t.heldUntilNs = System.nanoTime() + afterActMs * 1_000_000
+                fresh = true
+                lock.notifyAll()
+            }
+            return
+        }
         if (named != null) {
             when (val d = named.next(s)) {
                 is NamedStep.Decision.Act -> { byRule(t, s, print, d.actions, null); return }
@@ -301,6 +342,8 @@ class ExecutorLoop(
         val end = parsed.names.lastOrNull { it == "done" || it == "escalate" }.orEmpty()
         val endText = parsed.wire.mapNotNull { ((it as? JsonObject)?.get(end) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.lastOrNull().orEmpty()
         pending = Pending(t, aid, parsed.wire.size, end.isNotEmpty(), end, endText, s, result, decided, output, by)
+        // Anything but waiting and ending is expected to change the screen.
+        t.heldPrint = if (parsed.names.any { it != "done" && it != "escalate" && it != "wait" }) NamedStep.fingerprint(s) else ""
         send(
             buildJsonObject {
                 put("v", 1)
@@ -332,6 +375,8 @@ class ExecutorLoop(
                 if (ok) end(p.task, p.end, p.endText) else end(p.task, "failed", str(m, "err"))
             }
         } else if (task === p.task && !paused) {
+            // The screen gets a moment to show what the action did (see [Task.heldPrint]).
+            p.task.heldUntilNs = System.nanoTime() + afterActMs * 1_000_000
             askForState()
         }
     }
@@ -402,6 +447,12 @@ class ExecutorLoop(
         const val MAX_STEPS = 12
         const val MAX_SAME = 2
         const val MAX_OUT = 200
+
+        /**
+         * How long after an action's answer its screen may still be on the way. The same
+         * 1.2 s `tools/device_test.py` waits, for the same reason.
+         */
+        const val AFTER_ACT_MS = 1200L
 
         /** A screen with nothing on it is looked at again this often, this far apart. */
         const val MAX_EMPTY_WAITS = 10
