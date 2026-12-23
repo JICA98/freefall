@@ -69,6 +69,7 @@ class ExecutorLoop(
          */
         var heldPrint = ""
         var heldUntilNs = 0L
+        var heldAsked = false
         var startHeld = false
 
         /** Whether this step is one the rules read at all ([NamedStep.parse]). */
@@ -191,9 +192,21 @@ class ExecutorLoop(
                         continue
                     }
                     // Ready, but maybe still the screen from before the last action.
-                    val left = heldFor(task!!, state!!)
-                    if (left <= 0) break
-                    lock.wait(left)
+                    val now = task!!
+                    if (now.heldPrint.isEmpty() || NamedStep.fingerprint(state!!) != now.heldPrint) break
+                    val left = heldFor(now, state!!)
+                    if (left > 0) {
+                        lock.wait(left)
+                        continue
+                    }
+                    if (now.heldAsked) break
+                    // The time is over and it is still the old screen. One more look before it is
+                    // taken for the result: the app answers with a stable screen only when it has
+                    // nothing left to read (docs/04, get_state), so a page that is still being
+                    // read on a slow phone is waited for, and a tap that did nothing costs no more.
+                    now.heldAsked = true
+                    fresh = false
+                    askForState()
                 }
                 if (closed) return
                 t = task!!
@@ -262,6 +275,7 @@ class ExecutorLoop(
             synchronized(lock) {
                 if (closed || task !== t) return
                 t.heldPrint = print
+                t.heldAsked = false
                 t.heldUntilNs = System.nanoTime() + afterActMs * 1_000_000
                 fresh = true
                 lock.notifyAll()
@@ -371,7 +385,8 @@ class ExecutorLoop(
         val endText = parsed.wire.mapNotNull { ((it as? JsonObject)?.get(end) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.lastOrNull().orEmpty()
         pending = Pending(t, aid, parsed.wire.size, end.isNotEmpty(), end, endText, s, result, decided, output, by)
         // Anything but waiting and ending is expected to change the screen.
-        t.heldPrint = if (parsed.names.any { it != "done" && it != "escalate" && it != "wait" }) NamedStep.fingerprint(s) else ""
+        t.heldPrint = if (afterActMs > 0 && parsed.names.any { it != "done" && it != "escalate" && it != "wait" }) NamedStep.fingerprint(s) else ""
+        t.heldAsked = false
         send(
             buildJsonObject {
                 put("v", 1)
@@ -409,9 +424,10 @@ class ExecutorLoop(
                 // Nothing was done. An element that is gone says more: the screen decided on was
                 // an old one (an app that is just starting), and the new one may take a while.
                 if (p.by == "rule") p.task.named?.refused()
-                if (str(m, "err") == "not_found") {
+                if (str(m, "err") == "not_found" && afterActMs > 0) {
                     wait = afterActMs * GONE_WAITS
                     p.task.heldPrint = NamedStep.fingerprint(p.state)
+                    p.task.heldAsked = false
                 }
             }
             p.task.heldUntilNs = System.nanoTime() + wait * 1_000_000

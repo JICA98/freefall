@@ -151,6 +151,7 @@ class FreefallA11yService : AccessibilityService() {
         val now = SystemClock.elapsedRealtimeNanos()
         val decision = h.eventBuffer.onBuild(now)
         var lookAgain: Long? = null
+        h.hub.buildStarted()
         try {
             @Suppress("DEPRECATION")
             displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
@@ -175,10 +176,14 @@ class FreefallA11yService : AccessibilityService() {
                 ),
             )
             val tEvent = if (decision.tEventNs != 0L) decision.tEventNs else now
-            val built = builder.build(snap, h.hub.nextSeq(), decision.stable, tEvent) {
+            // An app window that is listed but cannot be read yet is an app on its way up, not a
+            // screen at rest: for the first looks (1.75 s in all) such a state is not called stable.
+            // After that the screen is taken for what it is: some apps never show any content.
+            val comingUp = lookAgain != null && relook.attempt <= UNSETTLED_LOOKS
+            val built = builder.build(snap, h.hub.nextSeq(), decision.stable && !comingUp, tEvent) {
                 SystemClock.elapsedRealtimeNanos()
             }
-            val sent = h.hub.publish(built)
+            val sent = h.hub.publish(built, lookAgain != null)
             // Drawings follow their elements, and the bar learns where the keyboard is.
             h.overlay.onState(built.state)
             // No entry for our own screens: the main screen shows the timeline, so logging its
@@ -194,6 +199,7 @@ class FreefallA11yService : AccessibilityService() {
             }
             ReactBench.onState(built.state, h)
         } catch (e: Exception) {
+            h.hub.buildEnded()
             h.timeline.add("state", "build failed: ${e.javaClass.simpleName}")
         }
         // The buffer's own re-arm is sooner than any second look; an event that arrives first
@@ -229,6 +235,9 @@ class FreefallA11yService : AccessibilityService() {
     }
 
     companion object {
+        /** For this many second looks in a row a screen with an unreadable app window is not called stable. */
+        const val UNSETTLED_LOOKS = 3
+
         fun kindOf(eventType: Int): UiEvent = when (eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED -> UiEvent.CLICKED
             AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> UiEvent.LONG_CLICKED

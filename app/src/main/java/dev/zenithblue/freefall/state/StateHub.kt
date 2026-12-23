@@ -31,6 +31,11 @@ class StateHub(private val send: (String) -> Unit) {
 
     private var forceFull = true
 
+    // What the build thread is at, for [fullNow]: a walk under way, or a second look that is due
+    // because an app window had no content yet (Relook).
+    private var building = false
+    private var lookPending = false
+
     private val _ticks = MutableSharedFlow<BuildTick>(
         replay = 1, extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
@@ -57,8 +62,45 @@ class StateHub(private val send: (String) -> Unit) {
     /** Full `state` JSON of the latest state, or null before the first build. */
     fun latestFullJson(): String? = latest?.let { Protocol.state(it.state) }
 
+    /** The build thread starts to read the screen. */
     @Synchronized
-    fun publish(built: BuiltState): Sent {
+    fun buildStarted() {
+        building = true
+    }
+
+    /** A build ended without publishing (it failed). */
+    @Synchronized
+    fun buildEnded() {
+        building = false
+    }
+
+    /**
+     * The answer to `get_state`, or null before the first build.
+     *
+     * The latest state is the screen only while nothing waits to be read. When an event has
+     * come since it was built ([idle] false), a walk is under way, or an app window had no
+     * content yet and is about to be looked at again, the screen is probably another one by
+     * now: an app that was just opened, a page a tap leads to. Whoever asks then gets the
+     * latest state marked as not stable, and the state that is being read follows in full as
+     * soon as it is there. A controller that acts on stable states (the on-device executor's
+     * loop) so never decides on a screen the app itself knows to be old.
+     */
+    @Synchronized
+    fun fullNow(idle: Boolean): String? {
+        val l = latest ?: return null
+        if (idle && !building && !lookPending) return Protocol.state(l.state)
+        forceFull = true
+        return Protocol.state(l.state.copy(stable = false))
+    }
+
+    /**
+     * @param lookAgain the walk found an app window without content, and the screen will be
+     *   read again by itself
+     */
+    @Synchronized
+    fun publish(built: BuiltState, lookAgain: Boolean = false): Sent {
+        building = false
+        lookPending = lookAgain
         val prev = latest
         val cur = built.state
         val sent: Sent
@@ -116,5 +158,7 @@ class StateHub(private val send: (String) -> Unit) {
         latest = null
         previous = null
         forceFull = true
+        building = false
+        lookPending = false
     }
 }

@@ -31,7 +31,7 @@ Omit empty fields (`d:""`, `rid:null`) to save tokens.
  "chg":[{"id":"e9","f":"ck"}],
  "rm":["e12"]}
 ```
-If the controller misses a `base`, it sends `get_state` and the app replies with a full `state`.
+If the controller misses a `base`, it sends `get_state` and the app replies with a full `state`. While the app knows of changes it has not read yet (an accessibility event since its last state, a walk of the screen under way, an app window that has no content yet), that reply is its last state with `"stable":false`, and the state it is reading follows in full as soon as it is there. A controller that acts on stable states so never acts on a screen the app itself knows to be old (DEVIATIONS item 93).
 
 **Action result** (one per action)
 ```json
