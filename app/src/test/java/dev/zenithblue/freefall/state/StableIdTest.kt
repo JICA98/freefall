@@ -111,4 +111,31 @@ class StableIdTest {
         assertEquals(b1, b2)
         assertEquals("e1", s2.idFor(null, "", "android.view.View", "", 0, 0, 100, 100))
     }
+
+    /**
+     * Seen on the emulator (run 51233135538): after "back" a window was listed before it had
+     * content, the state of that moment had no package, and the Settings rows came back with
+     * other ids than they had a second earlier.
+     */
+    @Test
+    fun aMomentWithoutAnAppDoesNotRenumberTheApp() {
+        val builder = ScreenStateBuilder()
+        val before = idsByText(Fixtures.build(builder, Fixtures.settingsHome(banner = "Finish setting up"), seq = 1))
+        val empty = builder.build(Snapshot(emptyList(), "", "", Fixtures.W, Fixtures.H), 2, true, 100L) { 200L }
+        assertTrue(empty.state.nodes.isEmpty())
+        // The same screen without its first row: numbered afresh, every row would be one lower.
+        val after = idsByText(Fixtures.build(builder, Fixtures.settingsHome(), seq = 3))
+        assertTrue(after.size >= 10)
+        for ((text, id) in after) assertEquals("id of '$text'", before[text], id)
+    }
+
+    @Test
+    fun anotherAppStillStartsTheIdsAgain() {
+        val builder = ScreenStateBuilder()
+        val first = Fixtures.build(builder, Fixtures.settingsHome(banner = "Finish setting up"), seq = 1)
+        Fixtures.build(builder, Fixtures.settingsHome(), seq = 2, pkg = "com.example.other", act = "com.example.other.Main")
+        val again = Fixtures.build(builder, Fixtures.settingsHome(), seq = 3)
+        assertNotEquals(idsByText(first)["Network & internet; Mobile, Wi-Fi, hotspot"], null)
+        assertEquals("e1", again.state.nodes.first().id)
+    }
 }

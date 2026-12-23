@@ -6,6 +6,14 @@ package dev.zenithblue.freefall.state
  */
 class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
 
+    /**
+     * Ids for a snapshot in which no app could be read: the moment between two screens when a
+     * window is listed but has no content yet (DEVIATIONS item 85). [StableIdGen] forgets every
+     * screen when the package changes, so giving it that moment's empty package made the ids of
+     * the app on both sides of it start over. Such a snapshot gets its ids from here instead.
+     */
+    private val idsWithoutApp = StableIdGen()
+
     private class Kept(
         val raw: RawNode,
         val window: Int,
@@ -82,7 +90,7 @@ class ScreenStateBuilder(private val ids: StableIdGen = StableIdGen()) {
 
         val duplicates = duplicateContainers(kept)
 
-        val session = ids.begin(snap.pkg, snap.activity)
+        val session = (if (snap.pkg.isEmpty()) idsWithoutApp else ids).begin(snap.pkg, snap.activity)
         val multiWindow = snap.windows.size > 1
         val handles = HashMap<String, RawNode>(kept.size * 2)
         val nodes = ArrayList<UiNode>(kept.size)
