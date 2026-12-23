@@ -52,8 +52,9 @@ class ExecutorLoopTest {
     private var clock = 1_000_000_000L
     private var loop: ExecutorLoop? = null
 
-    private fun start(engine: FakeEngine): ExecutorLoop {
-        val l = ExecutorLoop(engine, { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock })
+    /** [rules] off: the model decides every step, as before named steps were taken without it. */
+    private fun start(engine: FakeEngine, rules: Boolean = false, afterActMs: Long = 0): ExecutorLoop {
+        val l = ExecutorLoop(engine, { sent.add(Json.parseToJsonElement(it).jsonObject) }, { clock }, rules, pause = {}, afterActMs = afterActMs)
         loop = l
         thread(isDaemon = true) { l.runSteps() }
         return l
@@ -363,5 +364,394 @@ class ExecutorLoopTest {
         nothingSent()                       // the second action is still running
         l.onMessage(result(aid, i = 1))
         next("get_state")
+    }
+
+    // ---- Named steps without the model, and the loop's guards (DEVIATIONS items 92 and 93) ----
+
+    private fun screen(seq: Long, pkg: String = "com.android.settings", vararg nodes: UiNode) =
+        Protocol.state(ScreenState(seq, pkg, ".Settings", false, 0, true, false, false, 100L, 900_000_000L, nodes.toList()))
+
+    private val display = UiNode("e30", "btn", "Display; Dark theme, font size", "", "", 0, 500, 1000, 580, "c")
+    private val search = UiNode("e4", "edit", "Search settings", "", "search", 50, 100, 950, 160, "ce")
+    private val darkOff = UiNode("e12", "sw", "Dark theme", "", "", 800, 300, 950, 360, "ck")
+
+    /** Sends the screen, takes the act it gives, answers it and returns (act, exec_step). */
+    private fun turn(l: ExecutorLoop, screen: String): Pair<JsonObject, JsonObject> {
+        l.onMessage(screen)
+        val act = next("act")
+        l.onMessage(result(act["aid"]!!.jsonPrimitive.content))
+        return act to next("exec_step")
+    }
+
+    @Test
+    fun aNamedStepIsCarriedOutWithoutTheModel() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Turn on Dark theme"))
+        next("get_state")
+        val (tap, step) = turn(l, screen(7, nodes = arrayOf(display, search, darkOff)))
+        assertEquals("""[{"tap":"e12"}]""", actions(tap).toString())
+        assertEquals("rule", step["by"]!!.jsonPrimitive.content)
+        assertEquals(0, step["prompt_tokens"]!!.jsonPrimitive.content.toInt())
+        // In `out` the action reads as the model would have written it: the switch is e2 in reading order.
+        assertEquals("""{"a":[{"tap":"e2"}]}""", step["out"]!!.jsonPrimitive.content)
+        next("get_state")
+        // The switch is on now: the step is finished, with the subgoal as its text, as the model does it.
+        val (done, _) = turn(l, screen(8, nodes = arrayOf(display, search, darkOff.copy(flags = "ckK"))))
+        assertEquals("""[{"done":"Turn on Dark theme"}]""", actions(done).toString())
+        val end = next("exec_end")
+        assertEquals("done", end["result"]!!.jsonPrimitive.content)
+        assertEquals("Turn on Dark theme", end["text"]!!.jsonPrimitive.content)
+        assertEquals(2, end["steps"]!!.jsonPrimitive.content.toInt())
+        assertTrue("the model was asked", engine.prompts.isEmpty())
+        assertEquals(0, l.stepsRun)
+    }
+
+    @Test
+    fun aStepThatIsAlreadyTrueIsDoneAtOnce() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Turn on Dark theme"))
+        next("get_state")
+        val (done, _) = turn(l, screen(7, nodes = arrayOf(display, darkOff.copy(flags = "ckK"))))
+        assertEquals("""[{"done":"Turn on Dark theme"}]""", actions(done).toString())
+        assertEquals(1, next("exec_end")["steps"]!!.jsonPrimitive.content.toInt())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    private val pageList = UiNode("e1", "list", "", "", "list", 0, 200, 1000, 1000, "s")
+    private val battery = UiNode("e31", "btn", "Battery; 100%", "", "", 0, 300, 1000, 380, "c")
+
+    /** The rules scroll a page that has no such row to both ends; the answers say the list did not move. */
+    private fun scanInVain(l: ExecutorLoop, seq: Long, vararg nodes: UiNode) {
+        val (down, _) = turn(l, screen(seq, nodes = arrayOf(*nodes)))
+        assertEquals("""[{"scroll":{"dir":"down"}}]""", actions(down).toString())
+        next("get_state")
+        val (up, _) = turn(l, screen(seq, nodes = arrayOf(*nodes)))
+        assertEquals("""[{"scroll":{"dir":"up"}}]""", actions(up).toString())
+        next("get_state")
+    }
+
+    @Test
+    fun aThingOnAnotherPageIsFoundAfterTheModelWentThere() {
+        // On the Battery page, "Open Display": not here. The model says where to go; the rules find the row there.
+        val engine = FakeEngine("""{"a":[{"key":"back"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        scanInVain(l, 7, pageList, battery)
+        val (back, step) = turn(l, screen(7, nodes = arrayOf(pageList, battery)))
+        assertEquals("""[{"key":"back"}]""", actions(back).toString())
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        // The model saw what the rules had done.
+        assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"scroll":{"dir":"down"}},{"scroll":{"dir":"up"}}],"pkg""""))
+        next("get_state")
+        val (tap, tapped) = turn(l, screen(8, nodes = arrayOf(pageList, display, battery)))
+        assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+        assertEquals("rule", tapped["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        val (done, _) = turn(l, screen(9, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(done).toString())
+        assertEquals("done", next("exec_end")["result"]!!.jsonPrimitive.content)
+        assertEquals("the model was asked once", 1, l.stepsRun)
+    }
+
+    @Test
+    fun aThingThatIsOnNeitherPageEndsTheStepWithTheReason() {
+        val engine = FakeEngine("""{"a":[{"key":"back"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Developer options"))
+        next("get_state")
+        scanInVain(l, 7, pageList, battery)
+        turn(l, screen(7, nodes = arrayOf(pageList, battery)))      // the model: back
+        next("get_state")
+        scanInVain(l, 8, pageList, display)
+        val (gaveUp, step) = turn(l, screen(8, nodes = arrayOf(pageList, display)))
+        val why = actions(gaveUp)[0].jsonObject["escalate"]!!.jsonPrimitive.content
+        assertTrue(why, why.contains("“Developer options” is not on this screen") && why.contains("the page before"))
+        assertEquals("rule", step["by"]!!.jsonPrimitive.content)
+        val end = next("exec_end")
+        assertEquals("escalate", end["result"]!!.jsonPrimitive.content)
+        assertTrue(end["text"]!!.jsonPrimitive.content.contains("both ends"))
+    }
+
+    @Test
+    fun theRulesAreNotAskedAgainOnAScreenTheyLeftToTheModel() {
+        // Two rows called OK: the rules cannot tell, and say so only once for this screen.
+        val ok1 = UiNode("e5", "btn", "OK", "", "", 0, 300, 400, 380, "c")
+        val ok2 = UiNode("e6", "btn", "OK", "", "", 500, 300, 900, 380, "c")
+        val engine = FakeEngine("""{"a":[{"wait":{"until":"stable"}}]}""", """{"a":[{"tap":"e1"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Tap OK"))
+        next("get_state")
+        val (_, first) = turn(l, screen(7, nodes = arrayOf(ok1, ok2)))
+        assertEquals("model", first["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        val (act, second) = turn(l, screen(7, nodes = arrayOf(ok1, ok2)))
+        assertEquals("model", second["by"]!!.jsonPrimitive.content)
+        assertEquals("""[{"tap":"e5"}]""", actions(act).toString())
+    }
+
+    @Test
+    fun whatTheRulesCannotReadGoesToTheModel() {
+        val engine = FakeEngine("""{"a":[{"tap":"e2"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val (act, step) = turn(l, state(7))
+        assertEquals("""[{"tap":"e12"}]""", actions(act).toString())
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        assertEquals(700, step["prompt_tokens"]!!.jsonPrimitive.content.toInt())
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
+    fun aSubgoalInModelModeIsNotTouchedByTheRules() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(Protocol.subgoal("s1", "Turn on Dark theme", "Make the phone dark", "model"))
+        next("get_state")
+        val (act, step) = turn(l, screen(7, nodes = arrayOf(display, search, darkOff)))
+        // The model's own answer, right or wrong, is what goes out.
+        assertEquals("""[{"tap":"e4"}]""", actions(act).toString())
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun whenTheRulesHandOverTheModelSeesWhatWasDone() {
+        val engine = FakeEngine("""{"a":[{"wait":{"until":"stable"}}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val (tap, _) = turn(l, screen(7, nodes = arrayOf(display, search)))
+        assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+        next("get_state")
+        // The tap changed nothing. The rules do not try again; the model reads the screen.
+        val (wait, step) = turn(l, screen(7, nodes = arrayOf(display, search)))
+        assertEquals("wait", actions(wait)[0].jsonObject.keys.first())
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        // Display is e2 in reading order: the tap is in the model's `last` in its own ids.
+        assertTrue(engine.prompts.poll(1, TimeUnit.SECONDS)!!.contains(""""last":[{"tap":"e2"}],"pkg""""))
+    }
+
+    @Test
+    fun theSameStepOnAScreenItCameBackToIsGoingInCircles() {
+        val tap = """{"a":[{"tap":"e1"}]}"""
+        val engine = FakeEngine(tap, """{"a":[{"key":"enter"}]}""", tap)
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        turn(l, screen(7, nodes = arrayOf(display, search)))
+        next("get_state")
+        turn(l, screen(8, nodes = arrayOf(search)))
+        next("get_state")
+        // The first screen again, under a new number, and the same answer to it.
+        val (act, _) = turn(l, screen(9, nodes = arrayOf(display, search)))
+        assertTrue(actions(act)[0].jsonObject["escalate"]!!.jsonPrimitive.content.contains("going in circles"))
+        val end = next("exec_end")
+        assertEquals("escalate", end["result"]!!.jsonPrimitive.content)
+        assertEquals(3, end["steps"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test
+    fun aDifferentStepOnAScreenItCameBackToIsNotACircle() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"key":"enter"}]}""", """{"a":[{"tap":"e2"}]}""")
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        turn(l, screen(7, nodes = arrayOf(display, search)))
+        next("get_state")
+        turn(l, screen(8, nodes = arrayOf(search)))
+        next("get_state")
+        val (act, _) = turn(l, screen(9, nodes = arrayOf(display, search)))
+        assertEquals("""[{"tap":"e30"}]""", actions(act).toString())
+    }
+
+    @Test
+    fun goingBackOutOfTheAppEndsTheStep() {
+        val engine = FakeEngine("""{"a":[{"key":"back"}]}""")
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        turn(l, screen(7, nodes = arrayOf(display, search)))
+        next("get_state")
+        // The launcher is in front now. The model is not asked what to do there.
+        val (act, step) = turn(l, screen(8, pkg = "com.android.launcher3", nodes = arrayOf(UiNode("e1", "btn", "Settings", "", "", 100, 100, 300, 300, "c"))))
+        val why = actions(act)[0].jsonObject["escalate"]!!.jsonPrimitive.content
+        assertTrue(why, why.contains("pressed back and left the app") && why.contains("com.android.settings"))
+        assertEquals("rule", step["by"]!!.jsonPrimitive.content)
+        assertEquals("escalate", next("exec_end")["result"]!!.jsonPrimitive.content)
+        assertEquals(1, engine.prompts.size)
+    }
+
+    @Test
+    fun goingBackInsideTheAppOrBackIntoItIsFine() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"key":"back"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        turn(l, screen(7, nodes = arrayOf(display, search)))
+        next("get_state")
+        // A share sheet of another package; back from there returns to the app the step began in.
+        turn(l, screen(8, pkg = "com.android.intentresolver", nodes = arrayOf(search)))
+        next("get_state")
+        val (act, _) = turn(l, screen(9, nodes = arrayOf(display)))
+        assertEquals("""[{"done":"ok"}]""", actions(act).toString())
+    }
+
+    @Test
+    fun aStepThatTakesTooManyDecisionsIsEnded() {
+        val engine = FakeEngine(*Array(ExecutorLoop.MAX_STEPS + 1) { """{"a":[{"scroll":{"dir":"down"}}]}""" })
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        repeat(ExecutorLoop.MAX_STEPS) { i ->
+            // A list that keeps moving: every screen is new.
+            val (act, _) = turn(l, screen(10L + i, nodes = arrayOf(display.copy(text = "Row $i"))))
+            assertEquals("scroll", actions(act)[0].jsonObject.keys.first())
+            next("get_state")
+        }
+        val (act, _) = turn(l, screen(99, nodes = arrayOf(display.copy(text = "Row last"))))
+        assertTrue(actions(act)[0].jsonObject["escalate"]!!.jsonPrimitive.content.contains("no result after ${ExecutorLoop.MAX_STEPS} steps"))
+        assertEquals(12, ExecutorLoop.MAX_STEPS)
+    }
+
+    @Test
+    fun aScreenWithNothingOnItIsLookedAtAgainNotDecidedOn() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""")
+        val l = start(engine)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        l.onMessage(screen(7, pkg = ""))
+        next("get_state")
+        assertTrue(engine.prompts.isEmpty())
+        val (act, _) = turn(l, screen(8, nodes = arrayOf(display)))
+        assertEquals("""[{"tap":"e30"}]""", actions(act).toString())
+    }
+
+    // ---- An action is answered before its screen is there ----
+
+    @Test
+    fun theScreenFromBeforeATapIsNotDecidedOnWhileTheNewOneIsOnItsWay() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine, afterActMs = 2000)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        // The app answers with what it has: still the old screen. The model is not asked about it.
+        l.onMessage(home)
+        nothingSent()
+        assertEquals(1, engine.prompts.size)
+        // The page the tap opened arrives: now it is.
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.last().contains("Dark theme"))
+    }
+
+    @Test
+    fun aTapThatChangesNothingIsSeenAsThatAfterTheWait() {
+        val engine = FakeEngine("""{"a":[{"tap":"e1"}]}""", """{"a":[{"done":"ok"}]}""")
+        val l = start(engine, afterActMs = 400)
+        l.onMessage(subgoal("Make the phone dark"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        val before = System.nanoTime()
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        l.onMessage(home)
+        // Nothing else comes. After the wait the unchanged screen is what the tap led to.
+        assertEquals("""[{"done":"ok"}]""", actions(next("act")).toString())
+        assertTrue(System.nanoTime() - before >= 350_000_000L)
+    }
+
+    @Test
+    fun aNamedTapWaitsForItsScreenInsteadOfHandingOver() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 2000)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content))
+        next("exec_step")
+        next("get_state")
+        l.onMessage(home)
+        nothingSent()
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    @Test
+    fun aNamedStepThatBeginsOnTheHomeScreenWaitsForTheAppThatIsOpening() {
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 2000)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        // The planner has just opened Settings; the home screen is still what the app has.
+        l.onMessage(screen(6, pkg = "com.android.launcher3", nodes = arrayOf(UiNode("e1", "btn", "Settings", "", "", 100, 100, 300, 300, "c"))))
+        nothingSent()
+        l.onMessage(screen(7, nodes = arrayOf(display, search)))
+        assertEquals("""[{"tap":"e30"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    // ---- An action the app did not carry out ----
+
+    @Test
+    fun aNamedTapOnAnElementThatWasGoneIsTriedAgainWithoutTheModel() {
+        // The app was just starting: the screen the tap was decided on was an old one.
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 100)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        val before = System.nanoTime()
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content, ok = false, err = "not_found"))
+        next("exec_step")
+        next("get_state")
+        // The same rows again, now really there. It waits three times as long as after a tap that ran.
+        l.onMessage(home)
+        val again = next("act")
+        assertTrue(System.nanoTime() - before >= 250_000_000L)
+        assertEquals("""[{"tap":"e30"}]""", actions(again).toString())
+        l.onMessage(result(again["aid"]!!.jsonPrimitive.content))
+        assertEquals("rule", next("exec_step")["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    @Test
+    fun aNamedTapThatIsRefusedTwiceGoesToTheModel() {
+        val engine = FakeEngine("""{"a":[{"done":"ok"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        repeat(2) {
+            l.onMessage(home)
+            val tap = next("act")
+            assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+            l.onMessage(result(tap["aid"]!!.jsonPrimitive.content, ok = false, err = "not_found"))
+            assertEquals("rule", next("exec_step")["by"]!!.jsonPrimitive.content)
+            next("get_state")
+        }
+        val (act, step) = turn(l, home)
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        assertEquals("""[{"done":"ok"}]""", actions(act).toString())
     }
 }

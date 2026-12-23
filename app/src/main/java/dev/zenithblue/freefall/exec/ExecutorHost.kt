@@ -130,10 +130,10 @@ class ExecutorHost(private val h: Harness) {
      * executor if it should run and does not yet (the model may have been installed a moment
      * ago). False when no executor runs on this phone.
      */
-    fun submit(sg: String, subgoal: String, goal: String): Boolean {
+    fun submit(sg: String, subgoal: String, goal: String, mode: String = "auto"): Boolean {
         if (!bound) sync()
         if (!bound) return false
-        val json = dev.zenithblue.freefall.net.Protocol.subgoal(sg, subgoal, goal)
+        val json = dev.zenithblue.freefall.net.Protocol.subgoal(sg, subgoal, goal, mode)
         if (state == "ready") {
             h.local.broadcast(json)
         } else {
@@ -158,13 +158,15 @@ class ExecutorHost(private val h: Harness) {
     /** A request the user typed, when no planner is connected: the request is goal and subgoal. */
     fun onUserText(text: String): Boolean {
         if (!bound || h.controller.connected) return false
-        return submit("u${++subgoals}", text, text)
+        // A whole request, not a planner's step: the model reads it ("Turn on dark theme" from
+        // the home screen is more than finding a switch on this screen).
+        return submit("u${++subgoals}", text, text, "model")
     }
 
     /** One line for the Home and Settings screens. */
     fun line(): String {
         val step = lastStep
-        val last = if (step != null) " · last step ${"%.0f".format(step.totalMs)} ms" else ""
+        val last = if (step != null) " · last step ${"%.0f".format(step.totalMs)} ms" + (if (step.by == "rule") ", without the model" else "") else ""
         return when (state) {
             "ready" -> "On-device: ${model.substringBefore(" | ").ifEmpty { ModelStore.MODEL_NAME }}$last"
             "loading", "starting" -> "On-device: loading the model…"

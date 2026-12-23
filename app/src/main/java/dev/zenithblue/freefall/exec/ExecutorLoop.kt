@@ -2,10 +2,12 @@ package dev.zenithblue.freefall.exec
 
 import dev.zenithblue.freefall.state.ScreenState
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
@@ -18,20 +20,68 @@ import kotlinx.serialization.json.put
  * it sends goes through the same safety gate and the same touch arbiter as a remote
  * controller's actions.
  *
+ * A step that names what it is about ("Open Display", "Turn on Dark theme") is first tried
+ * without the model ([NamedStep]); the model takes over where that cannot tell. Either way the
+ * loop ends a step that goes in circles, that backs out of the app it started in, or that
+ * takes too many decisions, and says why (DEVIATIONS items 92 and 93).
+ *
  * Two threads use it: the socket's reader calls [onMessage], and the model's thread sits in
  * [runSteps]. Plain Kotlin; the model is behind [ExecEngine], so tests run it with a fake.
+ *
+ * @param rules whether named steps are tried without the model; a `subgoal` with
+ *   `"mode":"model"` switches that off for itself
+ * @param pause waits on the model's thread; tests do not wait
+ * @param afterActMs how long the screen gets to show what an action did, before the screen
+ *   as it was is taken for the result ([AFTER_ACT_MS]; tests that are not about this use 0)
  */
 class ExecutorLoop(
     private val engine: ExecEngine,
     private val send: (String) -> Unit,
     private val nowNs: () -> Long,
+    private val rules: Boolean = true,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) },
+    private val afterActMs: Long = AFTER_ACT_MS,
 ) {
-    private class Task(val sg: String, val subgoal: String, val goal: String) {
+    private class Task(val sg: String, val subgoal: String, val goal: String, var named: NamedStep?) {
         val last = ArrayList<JsonElement>()
         var steps = 0
+        var modelSteps = 0
         var sameCount = 0
         var lastOutput = ""
         var lastSeq = -1L
+
+        /** The app in front when the step began. */
+        var startPkg = ""
+
+        /** The model pressed back or home on a screen of this app; "" when it did not. */
+        var keyedIn = ""
+        var keyed = ""
+
+        /** How often the model gave an answer on a screen: (screen, answer) → times. */
+        val seen = HashMap<String, Int>()
+        var lastPrint = ""
+        var emptyWaits = 0
+
+        /**
+         * An action is answered before the screen it leads to is reported: a tap answers in
+         * milliseconds, the page it opens follows some hundred later. A screen that still has
+         * this print is therefore not decided on until [heldUntilNs]; "" when nothing is held.
+         */
+        var heldPrint = ""
+        var heldUntilNs = 0L
+        var startHeld = false
+
+        /** Whether this step is one the rules read at all ([NamedStep.parse]). */
+        val ruled = named != null
+
+        /** Screens the rules have looked at and left to the model: they are not asked there again. */
+        val ruledOut = HashSet<String>()
+
+        /** How often the rules have started on a new stretch of screens. */
+        var ruleTurns = 1
+
+        /** Pages whose list was looked through without finding the name. */
+        var notHere = 0
     }
 
     private class Pending(
@@ -46,6 +96,8 @@ class ExecutorLoop(
         val result: ExecResult,
         val tDecidedNs: Long,
         val output: String,
+        /** Who decided: "model" or "rule". */
+        val by: String,
     )
 
     private val lock = Object()
@@ -77,7 +129,8 @@ class ExecutorLoop(
                     if (subgoal.isEmpty()) return
                     engine.cancel()   // a step for the old subgoal is worth nothing now
                     task?.let { end(it, "replaced", "") }
-                    task = Task(str(m, "sg").ifEmpty { "sg" }, subgoal, str(m, "goal").trim().ifEmpty { subgoal })
+                    val named = if (rules && str(m, "mode") != "model") NamedStep.parse(subgoal) else null
+                    task = Task(str(m, "sg").ifEmpty { "sg" }, subgoal, str(m, "goal").trim().ifEmpty { subgoal }, named)
                     pending = null
                     askForState()
                 }
@@ -132,11 +185,21 @@ class ExecutorLoop(
             val t: Task
             val s: ScreenState
             synchronized(lock) {
-                while (!closed && !ready()) lock.wait()
+                while (!closed) {
+                    if (!ready()) {
+                        lock.wait()
+                        continue
+                    }
+                    // Ready, but maybe still the screen from before the last action.
+                    val left = heldFor(task!!, state!!)
+                    if (left <= 0) break
+                    lock.wait(left)
+                }
                 if (closed) return
                 t = task!!
                 s = state!!
                 fresh = false
+                t.heldPrint = ""
             }
             step(t, s)
         }
@@ -155,6 +218,12 @@ class ExecutorLoop(
         return task != null && !paused && pending == null && fresh && s.stable && !s.loading
     }
 
+    /** Milliseconds this screen is still to be kept back as "what was there before the action"; 0 = decide. */
+    private fun heldFor(t: Task, s: ScreenState): Long {
+        if (t.heldPrint.isEmpty() || NamedStep.fingerprint(s) != t.heldPrint) return 0
+        return ((t.heldUntilNs - System.nanoTime()) / 1_000_000).coerceAtLeast(0)
+    }
+
     private fun askForState() {
         if (asked) return
         asked = true
@@ -162,6 +231,68 @@ class ExecutorLoop(
     }
 
     private fun step(t: Task, s: ScreenState) {
+        // A window that is listed before it has content gives a state with nothing in it
+        // (DEVIATIONS item 85). Nothing can be decided on that: look again in a moment.
+        if (s.nodes.isEmpty() && t.emptyWaits < MAX_EMPTY_WAITS) {
+            t.emptyWaits++
+            pause(EMPTY_WAIT_MS)
+            synchronized(lock) { if (!closed && task === t && !paused && pending == null) askForState() }
+            return
+        }
+        val print = NamedStep.fingerprint(s)
+        if (t.startPkg.isEmpty()) t.startPkg = s.pkg
+
+        // The model went back, or home, and that took it out of the app the step began in.
+        if (t.keyed.isNotEmpty() && s.pkg.isNotEmpty()) {
+            val left = s.pkg != t.startPkg && s.pkg != t.keyedIn
+            val key = t.keyed
+            t.keyed = ""
+            if (left) {
+                byRule(t, s, print, null, "it pressed $key and left the app the step began in (${t.startPkg})")
+                return
+            }
+        }
+
+        // A step that names its thing: plain code first.
+        val named = t.named
+        if (named != null && !t.startHeld && named.decisions == 0 && NamedStep.homeApp(s.pkg) && afterActMs > 0) {
+            // The step begins on the home screen: an app the planner has just opened may still
+            // be on its way. Give it the time an action gets before taking this for the screen.
+            t.startHeld = true
+            synchronized(lock) {
+                if (closed || task !== t) return
+                t.heldPrint = print
+                t.heldUntilNs = System.nanoTime() + afterActMs * 1_000_000
+                fresh = true
+                lock.notifyAll()
+            }
+            return
+        }
+        // After the model has had its turn, the rules look again on a screen they have not
+        // seen: the model says where to go ("back"), the rules find the name there.
+        var rule = named
+        if (rule == null && t.ruled && print !in t.ruledOut && t.ruleTurns < MAX_RULE_TURNS) {
+            rule = NamedStep.parse(t.subgoal)
+            t.named = rule
+            t.ruleTurns++
+        }
+        if (rule != null) {
+            val d = rule.next(s)
+            when (d) {
+                is NamedStep.Decision.Act -> { byRule(t, s, print, d.actions, null); return }
+                NamedStep.Decision.Done -> { byRule(t, s, print, buildJsonArray { add(buildJsonObject { put("done", t.subgoal) }) }, null); return }
+                is NamedStep.Decision.GiveUp -> { byRule(t, s, print, null, d.why); return }
+                is NamedStep.Decision.NotHere -> {
+                    // Not on this page. Once, the model may know where else; a second page without it is the end.
+                    if (++t.notHere >= MAX_NOT_HERE) { byRule(t, s, print, null, d.why + ", and so was the page before"); return }
+                }
+                NamedStep.Decision.Pass -> Unit
+            }
+            // The model's turn on this screen.
+            t.ruledOut.addAll(rule.visited)
+            t.named = null
+        }
+
         // The screen in format v1 (docs/10); `view` knows which stable id each of its lines stands for.
         val turn = ModelPrompt.turn(t.subgoal, t.goal, t.last.takeLast(LAST_ACTIONS), s, engine::tokens)
         val view = turn.view
@@ -175,6 +306,7 @@ class ExecutorLoop(
             if (closed || task !== t) return           // a new subgoal or a stop came in meanwhile
             if (result.code == ExecResult.ABORTED || paused) return   // the user took over; the subgoal waits
             t.steps++
+            t.modelSteps++
             val parsed: ModelView.Parsed
             val output: String
             if (!result.ok) {
@@ -187,27 +319,68 @@ class ExecutorLoop(
                 t.sameCount = if (p.error == null && output == t.lastOutput && s.seq == t.lastSeq) t.sameCount + 1 else 0
                 t.lastOutput = output
                 t.lastSeq = s.seq
+                // So is the same answer on a screen it has come back to: open, back, open, back.
+                val key = print + "\u0000" + output
+                val times = if (p.error == null) t.seen[key] ?: 0 else 0
+                if (p.error == null) t.seen[key] = times + 1
+                val circle = times >= 1 && (t.lastPrint != print || times >= MAX_SAME)
                 parsed = when {
                     t.sameCount >= MAX_SAME -> giveUp(view, "the same step ${MAX_SAME + 1} times with no change on the screen")
-                    t.steps > MAX_STEPS -> giveUp(view, "no result after $MAX_STEPS steps")
+                    circle -> giveUp(view, "it is going in circles: the same step again on a screen it was on before")
+                    t.modelSteps > MAX_STEPS -> giveUp(view, "no result after $MAX_STEPS steps")
                     else -> p
                 }
+                if (parsed.error == null) {
+                    val pressed = parsed.asWritten.mapNotNull { ((it as? JsonObject)?.get("key") as? JsonPrimitive)?.content }.lastOrNull { it == "back" || it == "home" }
+                    if (pressed != null) {
+                        t.keyed = pressed
+                        t.keyedIn = s.pkg
+                    }
+                }
             }
-            if (parsed.error == null) t.last.addAll(parsed.asWritten)
-            val aid = "x${++aidCounter}"
-            val end = parsed.names.lastOrNull { it == "done" || it == "escalate" }.orEmpty()
-            val endText = parsed.wire.mapNotNull { ((it as? JsonObject)?.get(end) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.lastOrNull().orEmpty()
-            pending = Pending(t, aid, parsed.wire.size, end.isNotEmpty(), end, endText, s, result, decided, output)
-            send(
-                buildJsonObject {
-                    put("v", 1)
-                    put("type", "act")
-                    put("aid", aid)
-                    put("seq", s.seq)
-                    put("actions", parsed.wire)
-                }.toString(),
-            )
+            t.lastPrint = print
+            dispatch(t, s, parsed, output, result, decided, "model")
         }
+    }
+
+    /**
+     * A decision made without the model: [actions] on stable ids, or with [why] the end of
+     * the step as an `escalate`. Reported like a step of the model, with no tokens.
+     */
+    private fun byRule(t: Task, s: ScreenState, print: String, actions: JsonArray?, why: String?) {
+        val view = ModelView.of(s)
+        val wire = actions ?: buildJsonArray { add(buildJsonObject { put("escalate", why.orEmpty().take(MAX_OUT)) }) }
+        // For the model's `last`, should it take over: the same actions on the ids it would see.
+        val written = wire.map { view.toModelIds(it) ?: it }
+        val names = wire.mapNotNull { (it as? JsonObject)?.keys?.firstOrNull() }
+        val parsed = ModelView.Parsed(wire, written, names, null)
+        val decided = nowNs()
+        synchronized(lock) {
+            if (closed || task !== t || paused) return
+            t.steps++
+            t.lastPrint = print
+            dispatch(t, s, parsed, JsonObject(mapOf("a" to JsonArray(written))).toString(), ExecResult(ExecResult.OK, ""), decided, "rule")
+        }
+    }
+
+    // Under the lock: remembers what was decided and sends it as an `act`.
+    private fun dispatch(t: Task, s: ScreenState, parsed: ModelView.Parsed, output: String, result: ExecResult, decided: Long, by: String) {
+        if (parsed.error == null) t.last.addAll(parsed.asWritten)
+        val aid = "x${++aidCounter}"
+        val end = parsed.names.lastOrNull { it == "done" || it == "escalate" }.orEmpty()
+        val endText = parsed.wire.mapNotNull { ((it as? JsonObject)?.get(end) as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.lastOrNull().orEmpty()
+        pending = Pending(t, aid, parsed.wire.size, end.isNotEmpty(), end, endText, s, result, decided, output, by)
+        // Anything but waiting and ending is expected to change the screen.
+        t.heldPrint = if (parsed.names.any { it != "done" && it != "escalate" && it != "wait" }) NamedStep.fingerprint(s) else ""
+        send(
+            buildJsonObject {
+                put("v", 1)
+                put("type", "act")
+                put("aid", aid)
+                put("seq", s.seq)
+                put("actions", parsed.wire)
+            }.toString(),
+        )
     }
 
     private fun giveUp(view: ModelView, why: String): ModelView.Parsed = view.parse("""{"a":[{"escalate":${JsonPrimitive(why)}}]}""")
@@ -230,6 +403,18 @@ class ExecutorLoop(
                 if (ok) end(p.task, p.end, p.endText) else end(p.task, "failed", str(m, "err"))
             }
         } else if (task === p.task && !paused) {
+            // The screen gets a moment to show what the action did (see [Task.heldPrint]).
+            var wait = afterActMs
+            if (!ok) {
+                // Nothing was done. An element that is gone says more: the screen decided on was
+                // an old one (an app that is just starting), and the new one may take a while.
+                if (p.by == "rule") p.task.named?.refused()
+                if (str(m, "err") == "not_found") {
+                    wait = afterActMs * GONE_WAITS
+                    p.task.heldPrint = NamedStep.fingerprint(p.state)
+                }
+            }
+            p.task.heldUntilNs = System.nanoTime() + wait * 1_000_000
             askForState()
         }
     }
@@ -275,6 +460,7 @@ class ExecutorLoop(
                 put("t_decided_ns", p.tDecidedNs)
                 put("t_dispatch_ns", start)
                 put("ok", ok)
+                put("by", p.by)
                 put("out", p.output.take(MAX_OUT))
             }.toString(),
         )
@@ -291,9 +477,31 @@ class ExecutorLoop(
     companion object {
         /** docs/02 §2.2: the executor sees its last three actions. */
         const val LAST_ACTIONS = 3
-        const val MAX_STEPS = 30
+
+        /**
+         * Decisions of the model for one step. A step is "a named thing on this screen or one
+         * screen away" (docs/13), so a dozen is already a step that went wrong; it was 30.
+         */
+        const val MAX_STEPS = 12
         const val MAX_SAME = 2
         const val MAX_OUT = 200
+
+        /** The rules start over on a new screen this often in one step, and give up on the second page without the name. */
+        const val MAX_RULE_TURNS = 4
+        const val MAX_NOT_HERE = 2
+
+        /**
+         * How long after an action's answer its screen may still be on the way. The same
+         * 1.2 s `tools/device_test.py` waits, for the same reason.
+         */
+        const val AFTER_ACT_MS = 1200L
+
+        /** After `not_found` the screen that was decided on is kept back this many times as long. */
+        const val GONE_WAITS = 3
+
+        /** A screen with nothing on it is looked at again this often, this far apart. */
+        const val MAX_EMPTY_WAITS = 10
+        const val EMPTY_WAIT_MS = 300L
 
         /**
          * Answers after which trying the next screen makes no sense: the agent was stopped, the

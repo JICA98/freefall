@@ -26,6 +26,7 @@ REPL commands (several actions can share one batch with " ; " between them):
   draw note 120 700 text         draw note e9 text         draw path 100 100 140 120 180 160 [closed]
   clear [d1 d2]                  (no ids = every drawing)   demo (the docs/08 §12 script)
   subgoal Open Display | Turn on dark theme   (work for the on-device executor; the goal follows the |)
+  subgoal_model Open Display     (the same, but every step is the model's: nothing is done by the name alone)
   subgoal_cancel [s3]            (take a subgoal back; no id = whichever is in work)
   raw {"v":1,...} | help | quit
 """
@@ -274,13 +275,16 @@ def parse_command(line: str, ids: Ids, seq: int | None = None) -> dict | None:
         if not args:
             raise CommandError("status takes a text")
         return {"v": V, "type": "status", "text": " ".join(args)}
-    if cmd == "subgoal":
+    if cmd in ("subgoal", "subgoal_model"):
         # Work for the on-device executor (docs/09 §3): "subgoal <what to do> [| <the overall goal>]".
+        # subgoal_model: every step is the model's, also for a step the app could carry out
+        # by the name in it (docs/04, "mode").
         text = line.split(None, 1)[1].strip() if len(line.split(None, 1)) > 1 else ""
         sub, _, goal = text.partition("|")
         if not sub.strip():
-            raise CommandError("subgoal takes a text, and the overall goal after a |")
-        return {"v": V, "type": "subgoal", "sg": ids.sg(), "subgoal": sub.strip(), "goal": goal.strip() or sub.strip()}
+            raise CommandError(f"{cmd} takes a text, and the overall goal after a |")
+        mode = {"mode": "model"} if cmd == "subgoal_model" else {}
+        return {"v": V, "type": "subgoal", "sg": ids.sg(), "subgoal": sub.strip(), "goal": goal.strip() or sub.strip(), **mode}
     if cmd == "subgoal_cancel":
         if len(args) > 1:
             raise CommandError("subgoal_cancel takes one id, or none")

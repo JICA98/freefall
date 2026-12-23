@@ -107,7 +107,7 @@ class MessageRouter(private val h: Harness) {
             is Inbound.BenchStart -> startBench(m)
             is Inbound.Subgoal -> {
                 // Work for the on-device executor, from a planner or from a test client.
-                if (h.executor.submit(m.sg, m.subgoal, m.goal)) {
+                if (h.executor.submit(m.sg, m.subgoal, m.goal, m.mode)) {
                     h.timeline.add(tRecvNs, "exec", "subgoal ${m.sg} passed on (${m.subgoal.length} characters)")
                 } else {
                     broadcast(Protocol.error("subgoal: no on-device executor runs on this phone (${h.executor.line()})"))
@@ -121,8 +121,12 @@ class MessageRouter(private val h: Harness) {
                 h.latencyLog.appendStep(m)
                 h.timeline.add(
                     tRecvNs, "exec",
-                    "step ${m.step} of ${m.sg}: ${m.promptTokens} prompt tokens, ${m.cachedTokens} cached, " +
-                        "prefill ${m.prefillMs} ms, generate ${m.generateMs} ms, total ${m.totalMs} ms" + if (m.ok) "" else " (action refused)",
+                    if (m.by == "rule") {
+                        "step ${m.step} of ${m.sg}: without the model, total ${m.totalMs} ms" + if (m.ok) "" else " (action refused)"
+                    } else {
+                        "step ${m.step} of ${m.sg}: ${m.promptTokens} prompt tokens, ${m.cachedTokens} cached, " +
+                            "prefill ${m.prefillMs} ms, generate ${m.generateMs} ms, total ${m.totalMs} ms" + if (m.ok) "" else " (action refused)"
+                    },
                 )
                 h.controller.send(m.json)   // a planner may want the numbers too
             }
