@@ -177,4 +177,6 @@ a finding. `--repeat 3` gives sixty runs per way.
 
 On an emulator, `tools/device_test.py` has two checks (the CI job `device`, with a label):
 `measure-tasks` runs `--check-tasks` on that Android, and `measure` runs one task the three ways
-with the scripted planner. What they showed is in DEVIATIONS, "What ran on a device".
+with the scripted planner. In run 51290165991 all 16 adb tasks worked on Android 14, and the
+one task ended as the planner's script makes it end: said done by the planner all three ways,
+done on the phone only with `auto`. The details are in DEVIATIONS, "What ran on a device".
