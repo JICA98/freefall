@@ -404,7 +404,17 @@ class ExecutorLoop(
             }
         } else if (task === p.task && !paused) {
             // The screen gets a moment to show what the action did (see [Task.heldPrint]).
-            p.task.heldUntilNs = System.nanoTime() + afterActMs * 1_000_000
+            var wait = afterActMs
+            if (!ok) {
+                // Nothing was done. An element that is gone says more: the screen decided on was
+                // an old one (an app that is just starting), and the new one may take a while.
+                if (p.by == "rule") p.task.named?.refused()
+                if (str(m, "err") == "not_found") {
+                    wait = afterActMs * GONE_WAITS
+                    p.task.heldPrint = NamedStep.fingerprint(p.state)
+                }
+            }
+            p.task.heldUntilNs = System.nanoTime() + wait * 1_000_000
             askForState()
         }
     }
@@ -485,6 +495,9 @@ class ExecutorLoop(
          * 1.2 s `tools/device_test.py` waits, for the same reason.
          */
         const val AFTER_ACT_MS = 1200L
+
+        /** After `not_found` the screen that was decided on is kept back this many times as long. */
+        const val GONE_WAITS = 3
 
         /** A screen with nothing on it is looked at again this often, this far apart. */
         const val MAX_EMPTY_WAITS = 10

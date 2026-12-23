@@ -705,4 +705,53 @@ class ExecutorLoopTest {
         assertEquals("""[{"tap":"e30"}]""", actions(next("act")).toString())
         assertTrue(engine.prompts.isEmpty())
     }
+
+    // ---- An action the app did not carry out ----
+
+    @Test
+    fun aNamedTapOnAnElementThatWasGoneIsTriedAgainWithoutTheModel() {
+        // The app was just starting: the screen the tap was decided on was an old one.
+        val engine = FakeEngine()
+        val l = start(engine, rules = true, afterActMs = 100)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        l.onMessage(home)
+        val tap = next("act")
+        val before = System.nanoTime()
+        l.onMessage(result(tap["aid"]!!.jsonPrimitive.content, ok = false, err = "not_found"))
+        next("exec_step")
+        next("get_state")
+        // The same rows again, now really there. It waits three times as long as after a tap that ran.
+        l.onMessage(home)
+        val again = next("act")
+        assertTrue(System.nanoTime() - before >= 250_000_000L)
+        assertEquals("""[{"tap":"e30"}]""", actions(again).toString())
+        l.onMessage(result(again["aid"]!!.jsonPrimitive.content))
+        assertEquals("rule", next("exec_step")["by"]!!.jsonPrimitive.content)
+        next("get_state")
+        l.onMessage(screen(8, nodes = arrayOf(darkOff)))
+        assertEquals("""[{"done":"Open Display"}]""", actions(next("act")).toString())
+        assertTrue(engine.prompts.isEmpty())
+    }
+
+    @Test
+    fun aNamedTapThatIsRefusedTwiceGoesToTheModel() {
+        val engine = FakeEngine("""{"a":[{"done":"ok"}]}""")
+        val l = start(engine, rules = true)
+        l.onMessage(subgoal("Open Display"))
+        next("get_state")
+        val home = screen(7, nodes = arrayOf(display, search))
+        repeat(2) {
+            l.onMessage(home)
+            val tap = next("act")
+            assertEquals("""[{"tap":"e30"}]""", actions(tap).toString())
+            l.onMessage(result(tap["aid"]!!.jsonPrimitive.content, ok = false, err = "not_found"))
+            assertEquals("rule", next("exec_step")["by"]!!.jsonPrimitive.content)
+            next("get_state")
+        }
+        val (act, step) = turn(l, home)
+        assertEquals("model", step["by"]!!.jsonPrimitive.content)
+        assertEquals("""[{"done":"ok"}]""", actions(act).toString())
+    }
 }

@@ -64,6 +64,7 @@ class NamedStep private constructor(
     private var scrolls = 0
     private var before = ""        // the screen before the last scroll or tap
     private var tappedId = ""
+    private var refusals = 0
     private var seekPkg = ""       // the app whose list is being scrolled
 
     /** How many screens this has decided on. */
@@ -73,10 +74,22 @@ class NamedStep private constructor(
     /** The screens this has looked at, by their prints: where it need not be asked again. */
     val visited = HashSet<String>()
 
+    /**
+     * The app did not carry out what was decided last (the element was gone: the screen was no
+     * longer the one decided on). Nothing was tapped or scrolled, so the next screen is looked
+     * at as if nothing had been decided; the second time the model takes over.
+     */
+    fun refused() {
+        refusals++
+        phase = Phase.SEEK
+        before = ""
+    }
+
     fun next(s: ScreenState): Decision {
         decisions++
         val print = fingerprint(s)
         visited.add(print)
+        if (refusals >= MAX_REFUSED) return Decision.Pass
         if (phase == Phase.TAPPED) return afterTap(s, print)
         // On the home screen a name is an app's, and opening apps is `open_app`: the model's.
         if (homeApp(s.pkg)) return Decision.Pass
@@ -246,6 +259,9 @@ class NamedStep private constructor(
         }
 
         private fun containsWords(label: String, name: String): Boolean = " $label ".contains(" $name ")
+
+        /** After this many actions the app did not carry out, the model decides. */
+        const val MAX_REFUSED = 2
 
         internal fun homeApp(pkg: String): Boolean = pkg.contains("launcher") || pkg.endsWith(".home")
 
